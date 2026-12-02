@@ -37,6 +37,16 @@
 - Unexpected errors bubble to `error.tsx` boundaries and are reported (Sentry in Phase 8).
 - Never log secrets, tokens, full emails or payment payloads.
 
+## Database
+
+- Schema changes are new files in `supabase/migrations/` (`npx supabase migration new <name>`); never edit an applied migration.
+- Every new table: enable RLS, revoke from `anon`/`authenticated`, grant only what is needed (per column for sensitive fields),
+  add policies, and add tests in `tests/db`.
+- Security-definer helpers go in the `private` schema with `set search_path = ''`.
+- Money columns are `bigint` paise with `> 0` checks; financial tables get no-delete and immutable-amount triggers.
+- Regenerate types after every schema change: `npm run db:types`. Select explicit columns from `gift_reservations`.
+- Never use the admin (secret-key) client where the user-scoped client plus RLS can do the job.
+
 ## Tests
 
 - Unit tests next to the domain in `tests/unit/**` (Vitest); E2E in `tests/e2e/**` (Playwright).

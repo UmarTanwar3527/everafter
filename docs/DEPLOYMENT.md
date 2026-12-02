@@ -1,16 +1,17 @@
 # EverAfter — Deployment
 
-> Local setup reflects the current code (Phase 1). Supabase and Vercel sections describe the target process and will be
-> verified step by step when those phases are implemented.
+> Local setup and the database workflow reflect the current code (Phase 2). The hosted-Supabase steps in §4 are the
+> intended process; they have not yet been executed because no Supabase project exists. Vercel steps (§5) are the target process.
 
 ## 1. Prerequisites
 
-| Tool                  | Version used in development                                                               |
-| --------------------- | ----------------------------------------------------------------------------------------- |
-| Node.js               | 24 LTS (24.16)                                                                            |
-| npm                   | 11                                                                                        |
-| Supabase CLI + Docker | Required for local Supabase (Phase 2) — _not yet installed on the dev machine_            |
-| Playwright browsers   | `npx playwright install chromium` (or use installed Chrome — the config falls back to it) |
+| Tool                  | Version used in development                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| Node.js               | 24 LTS (24.16)                                                                                     |
+| npm                   | 11                                                                                                 |
+| Supabase CLI          | Installed as a dev dependency (`npx supabase …`, v3.5). Docker is only needed for `supabase start` |
+| PostgreSQL 15+ server | For database tests without Docker (`brew install postgresql@16`)                                   |
+| Playwright browsers   | `npx playwright install chromium` (or use installed Chrome — the config falls back to it)          |
 
 ## 2. Local development
 
@@ -31,7 +32,29 @@ npm run test:e2e    # Playwright against a production build (starts the server i
 npm run format      # Prettier (with Tailwind class sorting)
 ```
 
-With no Supabase variables set, the marketing site runs fully; account features report that authentication is not configured.
+With no Supabase variables set, the marketing site runs fully; account features report that authentication is not
+configured, and `/dashboard` and `/admin` redirect to `/login`.
+
+### Database workflow (no Docker needed)
+
+```bash
+npm run db:start     # disposable PostgreSQL cluster in .tmp/test-db on port 54329 (scripts/test-db.sh)
+npm run test:db      # builds a fresh database (Supabase shim + migrations + seed) and runs the RLS/constraint suite
+npm run db:types     # regenerates src/types/database.ts from the migrations
+npm run db:stop      # stop the cluster  (scripts/test-db.sh reset deletes its data)
+```
+
+The shim in `tests/db/supabase-shim.sql` recreates only the Supabase objects our migrations use (roles, `auth.users`,
+`auth.uid()`, storage tables). It is **test-only** and must never be run against a Supabase project. The database helpers refuse
+to drop any database that is not local and named `everafter_*`.
+
+With Docker installed, `npx supabase start` runs the full local stack instead (migrations and `supabase/seed.sql` apply
+automatically; local auth settings live in `supabase/config.jsonc`).
+
+### Demo accounts (local/dev databases only)
+
+`rahul.demo@example.com`, `priya.demo@example.com`, `aisha.demo@example.com`, `admin.demo@example.com` — password
+`EverAfterDemo1`. Created by `supabase/seed.sql`; never seed production.
 
 ## 3. Environment variables
 
@@ -55,15 +78,32 @@ See `.env.example` for the full list with comments. Summary:
 
 The server validates these at startup (`src/instrumentation.ts`) and prints which integrations are active.
 
-## 4. Supabase (target process — Phase 2)
+## 4. Supabase (hosted project setup)
 
-1. Create projects: `everafter-dev`, `everafter-staging`, `everafter-prod` (region: Mumbai `ap-south-1` for data residency and latency — confirm with legal).
-2. `supabase link --project-ref <ref>` then `supabase db push` to apply `supabase/migrations/`.
-3. Auth settings: site URL = `NEXT_PUBLIC_APP_URL`; redirect URLs for `/auth/callback`; email confirmations on; leaked-password protection on; custom SMTP via Resend.
-4. Storage: bucket `wedding-media` created by migration with policies.
-5. Seed data (`supabase/seed.sql`) is **development only** — never run against production.
-6. Generate types: `supabase gen types typescript --linked > src/types/database.ts`.
-7. Schedule `expire_stale_records()` (pg_cron, every 5 minutes) or a Vercel Cron hitting a protected route.
+1. **Create projects** `everafter-dev`, `everafter-staging`, `everafter-prod`. Region: Mumbai (`ap-south-1`) for latency and
+   data residency — confirm with legal.
+2. **Keys:** Project Settings → API keys. Put the URL and publishable key in `NEXT_PUBLIC_SUPABASE_URL` /
+   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, the secret key in `SUPABASE_SECRET_KEY` (server only).
+3. **Apply migrations:** `npx supabase login`, `npx supabase link --project-ref <ref>`, `npx supabase db push`.
+   Do **not** push `supabase/seed.sql` to staging or production; for the dev project only, run it once in the SQL editor if
+   demo data is wanted.
+4. **Auth → URL configuration:** Site URL = `NEXT_PUBLIC_APP_URL`; redirect URLs = `<site>/auth/confirm` and `<site>/auth/callback`.
+5. **Auth → Providers → Email:** confirm email ON, secure password change ON, minimum length 8 with letters + digits, and
+   **leaked password protection ON** (mirrors `supabase/config.jsonc`).
+6. **Auth → Email templates** (recommended, so links work on any device): change the action links to
+   - Confirm signup: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/`
+   - Reset password: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery`
+   - Change email: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email_change`
+
+   The default templates also work (PKCE `?code=`), but only when the link is opened in the same browser.
+
+7. **SMTP:** configure custom SMTP via Resend (Phase 7); Supabase's built-in sender is heavily rate-limited.
+8. **Verify RLS on the hosted project:** run the checks in `tests/db` against the dev project (Phase 2 follow-up) and review
+   Supabase's Security Advisor.
+9. **Types:** `npx supabase gen types typescript --linked --schema public > src/types/database.ts` (or `npm run db:types`
+   locally — both generate from the same migrations).
+10. **Admins:** insert rows into `public.admin_users` with the SQL editor; there is deliberately no UI path to self-grant.
+11. **Scheduled clean-up (Phase 6):** run `expire_stale_records()` every 5 minutes with pg_cron or a Vercel Cron route.
 
 ## 5. Vercel (target process)
 

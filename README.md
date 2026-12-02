@@ -19,21 +19,24 @@ npm run dev                  # http://localhost:3000
 
 ## Scripts
 
-| Command                       | What it does                                              |
-| ----------------------------- | --------------------------------------------------------- |
-| `npm run dev`                 | Development server (Turbopack)                            |
-| `npm run build` / `npm start` | Production build / serve                                  |
-| `npm run lint`                | ESLint                                                    |
-| `npm run typecheck`           | Route type generation + `tsc --noEmit`                    |
-| `npm test`                    | Vitest unit and component tests                           |
-| `npm run test:e2e`            | Playwright end-to-end tests (needs `npm run build` first) |
-| `npm run format`              | Prettier with Tailwind class sorting                      |
-| `npm run check`               | lint → typecheck → test → build                           |
+| Command                        | What it does                                                   |
+| ------------------------------ | -------------------------------------------------------------- |
+| `npm run dev`                  | Development server (Turbopack)                                 |
+| `npm run build` / `npm start`  | Production build / serve                                       |
+| `npm run lint`                 | ESLint                                                         |
+| `npm run typecheck`            | Route type generation + `tsc --noEmit`                         |
+| `npm test`                     | Vitest unit and component tests                                |
+| `npm run test:e2e`             | Playwright end-to-end tests (needs `npm run build` first)      |
+| `npm run format`               | Prettier with Tailwind class sorting                           |
+| `npm run check`                | lint → typecheck → test → build                                |
+| `npm run db:start` / `db:stop` | Disposable local PostgreSQL for database tests (no Docker)     |
+| `npm run test:db`              | Migrations, constraints and RLS tests against a fresh database |
+| `npm run db:types`             | Regenerate `src/types/database.ts` from the migrations         |
 
 ## Stack
 
 Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · Tailwind CSS 4 · shadcn/ui · Zod · React Hook Form ·
-Supabase (planned) · Razorpay via a provider interface (planned) · Resend (planned) · Vitest · Playwright.
+Supabase (Postgres, Auth, Storage; RLS-tested) · Razorpay via a provider interface (planned) · Resend (planned) · Vitest · Playwright.
 
 > This project uses Next.js 16, which differs from older documentation. Read the bundled guides in
 > `node_modules/next/dist/docs/` before using a Next.js API (see [`AGENTS.md`](AGENTS.md)).

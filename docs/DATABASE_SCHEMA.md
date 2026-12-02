@@ -1,21 +1,40 @@
 # EverAfter — Database Schema
 
-> **Status: Design (Phase 2 will implement it as SQL migrations in `supabase/migrations/`).**
-> When migrations land, this document is updated to match them exactly. Where the design extends the
-> brief (§15), the reason is noted.
+> **Status: Implemented (Phase 2)** in `supabase/migrations/` and verified by `npm run test:db`
+> (53 tests on PostgreSQL 16 with a Supabase compatibility shim). Not yet applied to a hosted Supabase project —
+> see `DEVELOPMENT_PROGRESS.md`. Transactional payment and reservation functions arrive in Phases 5–6.
 
 ## 1. Conventions
 
-- PostgreSQL on Supabase. Primary keys `uuid default gen_random_uuid()`.
-- All timestamps `timestamptz not null default now()`; `updated_at` maintained by a shared trigger `set_updated_at()`.
-- **All money is `bigint` paise** with `check (amount > 0)` style constraints. ₹1,50,000 = `15000000`.
-- Status columns are `text` + `check (status in (...))` (easier to evolve than enums in migrations).
-- Every table has **RLS enabled**; default is deny. Sensitive tables have **no** policies for `anon`.
-- Security-definer functions use `set search_path = ''` and fully-qualified names.
-- Financial rows are never deleted. Status changes are append-only in history tables.
-- Every row created by seed data or the test payment adapter carries `is_test = true`.
+- PostgreSQL (Supabase). Primary keys `uuid default gen_random_uuid()`; timestamps `timestamptz not null default now()`.
+- **All money is `bigint` paise** with `> 0` checks. ₹1,50,000 = `15000000`.
+- Status columns are `text` + `check (... in (...))`.
+- `updated_at` is maintained by the shared trigger `private.set_updated_at()`.
+- **RLS is enabled on every table.** Privileges are revoked from `anon`/`authenticated` and granted explicitly per table — and per
+  column where users must not change sensitive fields.
+- Security-definer functions live in the `private` schema (not exposed by the Data API), use `set search_path = ''` and
+  fully-qualified names.
+- Financial rows are never deleted, amounts are immutable, audit tables are append-only — enforced by triggers that apply even to
+  the service role.
+- Rows created by the simulated test adapter or seed data carry `is_test = true` (payments with `provider = 'test'` must).
 
-## 2. Entity overview
+## 2. Migrations
+
+| File                              | Contents                                                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `20261202120000_foundation.sql`   | `private` schema, trigger helpers, `profiles` (+ auth user trigger), `admin_users`, `is_admin()`             |
+| `20261202120100_weddings.sql`     | `weddings`, `wedding_members`, slug rules, owner-membership trigger, publishing guard, `is_slug_available()` |
+| `20261202120200_wishlist.sql`     | `wishlist_categories` (+ 6 reference rows), `wishlist_items`                                                 |
+| `20261202120300_payments.sql`     | `contributions`, `payments`, `payment_status_history`, `payment_events`, `refunds`                           |
+| `20261202120400_reservations.sql` | `gift_reservations`, one-active-reservation index, item delete guard                                         |
+| `20261202120500_platform.sql`     | `notifications`, `reports`, `admin_actions`, `rate_limits`, `check_rate_limit()`                             |
+| `20261202120600_rls.sql`          | RLS enablement, privileges, all policies                                                                     |
+| `20261202120700_public_api.sql`   | `get_public_wedding()`, `get_public_wishlist()`                                                              |
+| `20261202120800_storage.sql`      | `wedding-media` bucket and storage policies                                                                  |
+
+`supabase/seed.sql` — development-only demo data (see §8).
+
+## 3. Entity overview
 
 ```mermaid
 erDiagram
@@ -26,260 +45,159 @@ erDiagram
   wishlist_categories ||--o{ wishlist_items : classifies
   wishlist_items ||--o{ contributions : receives
   contributions ||--o{ payments : "paid via"
-  payments ||--o{ refunds : "refunded by"
   payments ||--o{ payment_status_history : audits
+  payments ||--o{ refunds : "refunded by"
   wishlist_items ||--o{ gift_reservations : "reserved via"
   weddings ||--o{ notifications : emits
   weddings ||--o{ reports : "reported in"
   profiles ||--o| admin_users : "may be"
 ```
 
-## 3. Tables
+## 4. Tables
 
 ### profiles
 
-| Column                  | Type        | Notes                                                      |
-| ----------------------- | ----------- | ---------------------------------------------------------- |
-| id                      | uuid PK     | `references auth.users(id) on delete cascade`              |
-| full_name               | text        | `check (char_length(full_name) <= 120)`                    |
-| email                   | text        | copied from `auth.users` by trigger; not publicly readable |
-| avatar_url              | text        |                                                            |
-| phone                   | text        | optional, E.164 check                                      |
-| status                  | text        | `active` \| `suspended` (extension: admin suspension)      |
-| created_at / updated_at | timestamptz |                                                            |
+`id` (PK → `auth.users`, cascade) · `full_name` (1–120) · `email` · `avatar_url` · `phone` (E.164) · `status` (`active` \| `suspended`) ·
+`suspended_at` · `suspension_reason` · timestamps. Check: `suspended` ⇔ `suspended_at` set.
+Created by trigger `on_auth_user_created` from `raw_user_meta_data.full_name`; email kept in sync on change.
 
-Created by trigger `handle_new_user()` on `auth.users` insert.
+### admin_users
 
-### admin_users _(extension — role-based admin auth)_
-
-| Column     | Type        | Notes                |
-| ---------- | ----------- | -------------------- |
-| user_id    | uuid PK     | references profiles  |
-| role       | text        | `admin` \| `support` |
-| created_at | timestamptz |                      |
-
-No policies for regular users. Managed only with the secret key / SQL. Checked by `is_admin()` (security definer).
+`user_id` (PK → profiles) · `role` (`admin` \| `support`) · `created_at`. No client write access; checked by `private.is_admin()`
+(which also requires an active profile).
 
 ### weddings
 
-| Column                             | Type            | Notes                                                                                                      |
-| ---------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------- |
-| id                                 | uuid PK         |                                                                                                            |
-| owner_id                           | uuid            | references profiles                                                                                        |
-| title                              | text            | page title                                                                                                 |
-| partner_one_name, partner_two_name | text            | `check` lengths 1–60                                                                                       |
-| slug                               | text **unique** | `check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) between 3 and 60)`; reserved words blocked |
-| cover_image, profile_image         | text            | storage object paths                                                                                       |
-| story                              | text            | ≤ 2,000 chars                                                                                              |
-| welcome_message                    | text            | hero personal message _(extension)_                                                                        |
-| wedding_date                       | date            |                                                                                                            |
-| venue, city                        | text            |                                                                                                            |
-| currency                           | text            | default `'INR'`, `check (currency = 'INR')` for MVP                                                        |
-| status                             | text            | `draft` \| `published` \| `archived`                                                                       |
-| is_public                          | boolean         | default `false`; public only when `status='published' and is_public and suspended_at is null`              |
-| onboarding_step                    | smallint        | resume onboarding (1–7) _(extension)_                                                                      |
-| show_date, show_venue, show_city   | boolean         | publish wedding details only if chosen _(brief §11)_                                                       |
-| show_contributor_names             | boolean         | default `true`                                                                                             |
-| show_contribution_amounts          | boolean         | default `false`                                                                                            |
-| show_guest_messages                | boolean         | default `false`                                                                                            |
-| allow_anonymous                    | boolean         | default `true`                                                                                             |
-| allow_search_indexing              | boolean         | default `false` → `noindex` _(brief §25)_                                                                  |
-| min_contribution, max_contribution | bigint          | paise; defaults ₹101 / ₹5,00,000; `check (min > 0 and max >= min)`                                         |
-| published_at, suspended_at         | timestamptz     |                                                                                                            |
-| suspension_reason                  | text            | admin only                                                                                                 |
-| created_at / updated_at            | timestamptz     |                                                                                                            |
+| Column                                                                                          | Notes                                                                                                      |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `owner_id`                                                                                      | → profiles (`restrict`)                                                                                    |
+| `title`, `partner_one_name`, `partner_two_name`                                                 | names 1–60 chars                                                                                           |
+| `slug`                                                                                          | unique; `^[a-z0-9]+(-[a-z0-9]+)*$`, 3–60 chars; reserved words (`admin`, `dashboard`, `login`, …) rejected |
+| `cover_image`, `profile_image`, `story` (≤ 2,000), `welcome_message` (≤ 500)                    |                                                                                                            |
+| `wedding_date`, `venue`, `city`                                                                 |                                                                                                            |
+| `currency`                                                                                      | `INR` only                                                                                                 |
+| `status`                                                                                        | `draft` \| `published` \| `archived`; `published_at` stamped on first publish                              |
+| `is_public`                                                                                     | public only when `published` **and** `is_public` **and** not suspended **and** owner active                |
+| `onboarding_step`                                                                               | 1–7, resumable onboarding                                                                                  |
+| `show_date`, `show_venue`, `show_city`                                                          | wedding-detail visibility                                                                                  |
+| `show_contributor_names`, `show_contribution_amounts`, `show_guest_messages`, `allow_anonymous` | contribution privacy                                                                                       |
+| `allow_search_indexing`                                                                         | default `false` → `noindex`                                                                                |
+| `min_contribution`, `max_contribution`                                                          | paise; defaults ₹101 / ₹5,00,000; `max ≥ min`                                                              |
+| `suspended_at`, `suspension_reason`                                                             | admin only                                                                                                 |
 
-Indexes: `unique(slug)`, `(owner_id)`, partial `(status) where status = 'published'`.
+Indexes: `unique(slug)`, `(owner_id)`, partial `(slug) where published and public`.
+Triggers: owner membership created on insert; **editors cannot change `status`, `is_public` or `slug`** (`weddings_guard_publishing`).
 
 ### wedding_members
 
-| Column     | Type        | Notes                                 |
-| ---------- | ----------- | ------------------------------------- |
-| id         | uuid PK     |                                       |
-| wedding_id | uuid        | references weddings on delete cascade |
-| user_id    | uuid        | references profiles                   |
-| role       | text        | `owner` \| `partner` \| `editor`      |
-| created_at | timestamptz |                                       |
+`wedding_id` (cascade) · `user_id` · `role` (`owner` \| `partner` \| `editor`). `unique (wedding_id, user_id)`; one owner per wedding.
 
-`unique (wedding_id, user_id)`. Owner row created in the same transaction as the wedding.
+### wishlist_categories
 
-### wishlist_categories _(extension — admin-managed categories, brief §17)_
-
-| Column     | Type        | Notes                     |
-| ---------- | ----------- | ------------------------- |
-| id         | uuid PK     |                           |
-| slug       | text unique | e.g. `honeymoon-travel`   |
-| name       | text        | e.g. _Honeymoon & Travel_ |
-| sort_order | int         |                           |
-| is_active  | boolean     |                           |
-
-Seeded with the six homepage categories. Public read; admin write.
+`slug` (unique) · `name` · `sort_order` · `is_active`. Seeded with the six homepage categories in every environment.
 
 ### wishlist_items
 
-| Column                  | Type        | Notes                                                               |
-| ----------------------- | ----------- | ------------------------------------------------------------------- |
-| id                      | uuid PK     |                                                                     |
-| wedding_id              | uuid        | references weddings                                                 |
-| category_id             | uuid        | references wishlist_categories (brief's `category TEXT` normalised) |
-| item_type               | text        | `cash` \| `physical`                                                |
-| title                   | text        | 1–100 chars                                                         |
-| description             | text        | ≤ 1,000 chars                                                       |
-| image_url               | text        | storage path or vetted URL                                          |
-| target_amount           | bigint      | **required for `cash`**, `> 0`                                      |
-| product_price           | bigint      | **required for `physical`**, `> 0`                                  |
-| external_url            | text        | physical only; `https://` check                                     |
-| suggested_amounts       | bigint[]    | default `{10100,50100,100100,200100,500100}`                        |
-| allow_contributions     | boolean     | cash: default `true`; physical: optional cash contributions         |
-| allow_overfunding       | boolean     | default `false`                                                     |
-| allow_reservation       | boolean     | physical only                                                       |
-| is_public               | boolean     | visibility                                                          |
-| status                  | text        | `active` \| `inactive` \| `completed` \| `archived`                 |
-| sort_order              | int         |                                                                     |
-| created_at / updated_at | timestamptz |                                                                     |
-
-Check: `(item_type = 'cash' and target_amount is not null) or (item_type = 'physical' and product_price is not null)`.
-Indexes: `(wedding_id, sort_order)`, `(wedding_id, status)`.
-Delete is blocked by trigger when contributions, payments or reservations exist → archive instead.
+`wedding_id` (cascade) · `category_id` (set null) · `item_type` (`cash` \| `physical`) · `title` (1–100) · `description` (≤ 1,000) ·
+`image_url` (storage path, site path or https) · `target_amount` · `product_price` · `external_url` (https only) ·
+`suggested_amounts bigint[]` (≤ 8, all > 0; default ₹101/501/1,001/2,001/5,001) · `allow_contributions` · `allow_overfunding` ·
+`allow_reservation` · `is_public` · `status` (`active` \| `inactive` \| `completed` \| `archived`) · `sort_order`.
+Check: cash ⇒ target set, no price/URL/reservation; physical ⇒ price set.
+**Delete is blocked when contributions or reservations exist** — archive instead.
 
 ### contributions
 
-| Column                  | Type        | Notes                                                                              |
-| ----------------------- | ----------- | ---------------------------------------------------------------------------------- |
-| id                      | uuid PK     |                                                                                    |
-| wishlist_item_id        | uuid        | references wishlist_items                                                          |
-| wedding_id              | uuid        | denormalised for RLS + reporting _(extension)_; set by the creating function       |
-| guest_name              | text        | 1–80 chars                                                                         |
-| guest_email             | text        | **never public**                                                                   |
-| amount                  | bigint      | `> 0` paise                                                                        |
-| message                 | text        | ≤ 500 chars                                                                        |
-| is_anonymous            | boolean     |                                                                                    |
-| status                  | text        | `pending` \| `paid` \| `failed` \| `refunded` \| `partially_refunded` \| `expired` |
-| refunded_amount         | bigint      | default 0, `<= amount`; maintained from `refunds`                                  |
-| is_test                 | boolean     | test-adapter / seed rows                                                           |
-| paid_at                 | timestamptz |                                                                                    |
-| created_at / updated_at | timestamptz |                                                                                    |
-
-Indexes: `(wishlist_item_id, status)`, `(wedding_id, created_at desc)`, partial `(created_at) where status = 'pending'` (expiry sweep).
-**No `anon` access.** Inserts only through `create_pending_contribution()`.
+`wishlist_item_id` (restrict) · `wedding_id` (derived from the item by trigger, never trusted from input) · `guest_name` (1–80) ·
+`guest_email` (never public) · `amount` (> 0, immutable) · `message` (≤ 500) · `is_anonymous` · `status`
+(`pending` \| `paid` \| `failed` \| `refunded` \| `partially_refunded` \| `expired`) · `refunded_amount` (0 ≤ x ≤ amount) · `is_test` ·
+`expires_at` (default +30 min) · `paid_at` (required for paid/refunded states). No deletes.
 
 ### payments
 
-| Column                  | Type        | Notes                                                                                     |
-| ----------------------- | ----------- | ----------------------------------------------------------------------------------------- |
-| id                      | uuid PK     |                                                                                           |
-| contribution_id         | uuid        | references contributions                                                                  |
-| provider                | text        | `razorpay` \| `test`                                                                      |
-| provider_order_id       | text        | unique per provider                                                                       |
-| provider_payment_id     | text        | unique per provider (nullable until captured)                                             |
-| amount                  | bigint      | original amount — **never overwritten**                                                   |
-| currency                | text        | `INR`                                                                                     |
-| status                  | text        | `created` \| `authorized` \| `captured` \| `failed` \| `refunded` \| `partially_refunded` |
-| method                  | text        | card / upi / netbanking (from provider)                                                   |
-| failure_reason          | text        |                                                                                           |
-| is_test                 | boolean     |                                                                                           |
-| captured_at             | timestamptz |                                                                                           |
-| created_at / updated_at | timestamptz |                                                                                           |
+`contribution_id` · `provider` (`razorpay` \| `test`) · `provider_order_id` · `provider_payment_id` · `amount` (immutable) · `currency` ·
+`status` (`created` \| `authorized` \| `captured` \| `failed` \| `refunded` \| `partially_refunded`) · `method` · `failure_reason` · `is_test` ·
+`captured_at`. Unique `(provider, provider_order_id)` and `(provider, provider_payment_id)`; `provider = 'test'` ⇒ `is_test`. No deletes.
 
-`unique (provider, provider_order_id)`, `unique (provider, provider_payment_id)`.
+### payment_status_history (append-only)
 
-### payment_status_history _(extension — auditable status changes)_
-
-`id, payment_id, from_status, to_status, source ('checkout_verify' | 'webhook' | 'admin' | 'reconcile'), provider_event_id, created_at`. Insert-only.
+Written **automatically** by trigger on every payment insert/status change: `from_status`, `to_status`, `source`
+(`system` \| `checkout_verify` \| `webhook` \| `admin` \| `reconcile`, from `set_config('everafter.status_source', …)`), `provider_event_id`.
 
 ### payment_events
 
-| Column            | Type        | Notes                                              |
-| ----------------- | ----------- | -------------------------------------------------- |
-| id                | uuid PK     |                                                    |
-| provider          | text        |                                                    |
-| provider_event_id | text        | **unique** — webhook idempotency key               |
-| event_type        | text        | e.g. `payment.captured`                            |
-| payload           | jsonb       | raw webhook body — **admin/service only**          |
-| status            | text        | `received` \| `processed` \| `ignored` \| `failed` |
-| error             | text        |                                                    |
-| processed_at      | timestamptz |                                                    |
-| created_at        | timestamptz |                                                    |
+`provider` · `provider_event_id` · `event_type` · `payload jsonb` · `status` (`received` \| `processed` \| `ignored` \| `failed`) · `error` ·
+`processed_at`. **Unique `(provider, provider_event_id)` = webhook idempotency key.** No deletes.
 
-### refunds _(extension — refund ledger, brief §15 "Additional financial architecture")_
+### refunds
 
-`id, payment_id, provider_refund_id unique, amount bigint > 0, status ('pending' | 'processed' | 'failed'), reason, initiated_by, created_at, processed_at`.
-Sum of processed refunds per payment `<=` payment amount (enforced in `record_refund()`).
+`payment_id` · `provider_refund_id` (unique when set) · `amount` (> 0, immutable) · `status` (`pending` \| `processed` \| `failed`) ·
+`reason` · `initiated_by` · `is_test` · `processed_at`. No deletes; `payments.amount` is never edited.
 
 ### gift_reservations
 
-| Column                  | Type        | Notes                                                                      |
-| ----------------------- | ----------- | -------------------------------------------------------------------------- |
-| id                      | uuid PK     |                                                                            |
-| wishlist_item_id        | uuid        | references wishlist_items                                                  |
-| wedding_id              | uuid        | denormalised _(extension)_                                                 |
-| guest_name, guest_email | text        | email never public                                                         |
-| status                  | text        | `reserved` \| `purchased` \| `cancelled` \| `expired`                      |
-| reservation_token_hash  | text        | SHA-256 of a 32-byte random token; raw token only ever in the guest's link |
-| expires_at              | timestamptz | default `now() + interval '7 days'` (configurable)                         |
-| purchased_at            | timestamptz | guest-confirmed, **unverified**                                            |
-| created_at / updated_at | timestamptz |                                                                            |
+`wishlist_item_id` · `wedding_id` (derived) · `guest_name` · `guest_email` · `status` (`reserved` \| `purchased` \| `cancelled` \| `expired`) ·
+`reservation_token_hash` (SHA-256 hex, unique) · `expires_at` (default +7 days) · `purchased_at` (guest-confirmed, unverified) · `cancelled_at`.
+**Partial unique index: one `reserved`/`purchased` row per item.** Only reservable physical gifts accept reservations.
+"Available" is derived (no active, unexpired reservation).
 
-**Partial unique index** `unique (wishlist_item_id) where status in ('reserved','purchased')` — at most one active
-reservation per gift, enforced by the database. `available` is derived (no active reservation), not stored.
+### notifications · reports · admin_actions · rate_limits
 
-### notifications
+- `notifications`: recipient-private; users may only flip `is_read`.
+- `reports`: `reason` (`spam` \| `fraud` \| `inappropriate` \| `impersonation` \| `other`), review fields; admin only.
+- `admin_actions`: append-only record of every admin decision.
+- `rate_limits`: fixed-window counters used by `check_rate_limit(key, limit, window_seconds)` (service role only).
 
-`id, wedding_id, recipient_id, type, title, body, is_read default false, created_at`. Index `(recipient_id, is_read, created_at desc)`.
+## 5. Functions
 
-### reports
+| Function                                                                                                                                                                                                         | Who may call        | Purpose                                                                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public.get_public_wedding(slug)`                                                                                                                                                                                | anon, authenticated | Public-safe wedding fields; date/venue/city only when shown                                                                                                                                                                                                         |
+| `public.get_public_wishlist(wedding_id)`                                                                                                                                                                         | anon, authenticated | Active/completed public items with funding from **paid + partially refunded contributions, net of refunds**; `raised_amount` only if amounts are public, `contributor_count` (distinct guests) only if names are public, `funded_percent` always; gift availability |
+| `public.is_slug_available(slug)`                                                                                                                                                                                 | authenticated       | Onboarding slug check                                                                                                                                                                                                                                               |
+| `public.check_rate_limit(key, limit, window)`                                                                                                                                                                    | service role        | Rate limiting                                                                                                                                                                                                                                                       |
+| `private.is_admin()`, `private.is_wedding_member(id, roles)`, `private.current_user_is_active()`, `private.shares_wedding_with(id)`, `private.is_wedding_publicly_visible(id)`, `private.can_manage_media(name)` | used by policies    | Authorisation helpers                                                                                                                                                                                                                                               |
+| _Phase 5:_ `create_pending_contribution`, `apply_payment_event`, `record_refund`                                                                                                                                 | service role        | Atomic money movement                                                                                                                                                                                                                                               |
+| _Phase 6:_ `create_gift_reservation`, `confirm_reservation_purchase`, `cancel_reservation`, `expire_stale_records`                                                                                               | service role        | Reservation workflow                                                                                                                                                                                                                                                |
 
-`id, wedding_id, reporter_email, reason ('spam' | 'fraud' | 'inappropriate' | 'other'), description, status ('open' | 'reviewing' | 'actioned' | 'dismissed'), reviewed_by, reviewed_at, resolution_notes, created_at`.
+## 6. Row Level Security and privileges
 
-### admin_actions _(extension — record admin decisions, brief §17)_
+| Table                                                     | anon         | authenticated (own data)                                 | wedding member                                                      | admin                                |
+| --------------------------------------------------------- | ------------ | -------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------ |
+| profiles                                                  | —            | read own; update `full_name`, `avatar_url`, `phone` only | read co-members                                                     | read all                             |
+| admin_users                                               | —            | read own row                                             | —                                                                   | read all                             |
+| weddings                                                  | — (RPC only) | insert own drafts (no `status`/suspension columns)       | read; update content; owners/partners publish; owners delete drafts | read all                             |
+| wedding_members                                           | —            | —                                                        | read; owner adds/removes non-owners; members may leave              | read all                             |
+| wishlist_categories                                       | read active  | read active                                              | —                                                                   | insert/update                        |
+| wishlist_items                                            | — (RPC only) | —                                                        | full CRUD (no moving between weddings or changing type)             | read all                             |
+| contributions                                             | —            | —                                                        | read own wedding's                                                  | read all                             |
+| payments, payment_status_history, payment_events, refunds | —            | —                                                        | —                                                                   | read                                 |
+| gift_reservations                                         | —            | —                                                        | read (token hash column **not granted**)                            | read                                 |
+| notifications                                             | —            | read own; update `is_read`                               | —                                                                   | —                                    |
+| reports, admin_actions                                    | —            | —                                                        | —                                                                   | read (reports: update review fields) |
+| rate_limits                                               | —            | —                                                        | —                                                                   | —                                    |
 
-`id, admin_id, action, target_type, target_id, reason, metadata jsonb, created_at`. Insert-only.
+All writes to financial tables and reservations happen server-side with the secret key, inside functions that enforce the
+business rules. Suspended accounts lose member and admin access immediately.
 
-### rate_limits _(extension — API rate limiting without extra infrastructure)_
+> **Using the API:** `select *` on `gift_reservations` fails for signed-in users because `reservation_token_hash` is not granted —
+> always list columns explicitly.
 
-`key text, window_start timestamptz, count int, primary key (key, window_start)`; keys are hashed (IP + route).
+## 7. Storage
 
-## 4. Functions (security definer, `search_path = ''`)
+Bucket `wedding-media` (public read by exact URL, 8 MiB, JPEG/PNG/WebP/AVIF).
+`weddings/<wedding_id>/…` — writable/listable by that wedding's members; `users/<user_id>/…` — by that user only.
+Draft-wedding media is unlisted but reachable by exact (random) URL; switch to a private bucket with signed URLs if stricter
+privacy is required.
 
-| Function                                                                      | Called by                              | Guarantees                                                                                                                                                  |
-| ----------------------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `is_admin()`                                                                  | RLS policies, DAL                      | Reads `admin_users` for `auth.uid()`                                                                                                                        |
-| `is_wedding_member(wedding_id, roles[])`                                      | RLS policies                           | Membership check                                                                                                                                            |
-| `create_pending_contribution(item_id, amount, guest…)`                        | Contribution action (secret key)       | Locks item row (`for update`), validates wedding published, item active/public, amount within limits, overfunding rule against `paid + pending-not-expired` |
-| `apply_payment_event(provider, event_id, type, payload, …)`                   | Webhook handler                        | Inserts `payment_events` (unique → idempotent), legal status transitions only, writes history, marks contribution `paid`/`failed`                           |
-| `record_refund(payment_id, provider_refund_id, amount, …)`                    | Webhook / admin                        | Ledger insert, never edits `payments.amount`, updates `refunded_amount` and status                                                                          |
-| `create_gift_reservation(item_id, guest…, token_hash)`                        | Reservation action                     | Relies on partial unique index; expires stale reservations first                                                                                            |
-| `confirm_reservation_purchase(token_hash)` / `cancel_reservation(token_hash)` | Reservation endpoints                  | Token-hash match, state guard                                                                                                                               |
-| `expire_stale_records()`                                                      | Scheduled job (pg_cron or Vercel Cron) | Expires reservations and abandoned pending contributions                                                                                                    |
-| `get_public_wedding(slug)`                                                    | Public page                            | Returns only public columns of a published, public, non-suspended wedding                                                                                   |
-| `get_public_wishlist(wedding_id)`                                             | Public page                            | Active public items + funding aggregates from `paid` rows; contributor names/amounts/messages only as the wedding's privacy settings allow                  |
-| `check_rate_limit(key, limit, window)`                                        | Public endpoints                       | Fixed-window counter                                                                                                                                        |
+## 8. Seed data (development only)
 
-## 5. Row Level Security summary
+`supabase/seed.sql` creates four demo logins (`*.demo@example.com`, password `EverAfterDemo1`), the published
+"Rahul & Priya" wedding with the brief's five wishlist items, a draft "Aisha & Kabir" wedding, simulated contributions in every
+status (paid, pending, failed, partially refunded), payments, a refund, a webhook event, a gift reservation and notifications.
+Everything is labelled "(Demo)" and flagged `is_test`.
 
-| Table                                     | anon                                     | authenticated user          | wedding member                                               | admin                                        |
-| ----------------------------------------- | ---------------------------------------- | --------------------------- | ------------------------------------------------------------ | -------------------------------------------- |
-| profiles                                  | —                                        | read/update **own** row     | —                                                            | read all (via admin client)                  |
-| weddings                                  | — (public data via `get_public_wedding`) | insert as owner             | read/update own wedding; owners publish                      | read all, suspend                            |
-| wedding_members                           | —                                        | —                           | read members of own wedding; owner manages                   | read all                                     |
-| wishlist_categories                       | read active                              | read active                 | read active                                                  | full                                         |
-| wishlist_items                            | — (public via RPC)                       | —                           | full CRUD on own wedding's items (delete guarded by trigger) | read all                                     |
-| contributions                             | **none**                                 | none                        | read rows for own wedding (dashboard), no write              | read all                                     |
-| payments, payment_status_history, refunds | none                                     | none                        | none (dashboard uses aggregates)                             | read all                                     |
-| payment_events                            | none                                     | none                        | none                                                         | read all (raw payloads restricted to admins) |
-| gift_reservations                         | none (token RPCs only)                   | none                        | read rows for own wedding                                    | read all                                     |
-| notifications                             | —                                        | read/update own (`is_read`) | —                                                            | —                                            |
-| reports                                   | insert via rate-limited action only      | —                           | —                                                            | full                                         |
-| admin_users, admin_actions, rate_limits   | none                                     | none                        | none                                                         | read (writes via secret key)                 |
+## 9. Verification
 
-Full policy SQL and the rationale for each will be documented in [`SECURITY.md`](./SECURITY.md) once migrations exist,
-and covered by automated RLS tests.
-
-## 6. Storage
-
-| Bucket          | Access                                                                                | Notes                                                                                     |
-| --------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `wedding-media` | Public read by object URL; write only by wedding members to `weddings/<wedding_id>/…` | Random UUID object names; JPEG/PNG/WebP/AVIF only; ≤ 8 MB; images served via `next/image` |
-
-Draft-wedding images are unlisted but reachable by exact URL (unguessable keys). If stricter privacy is
-required, switch to a private bucket with signed URLs (trade-off: no CDN caching of signed URLs).
+`npm run db:start && npm run test:db` builds a fresh database from the migrations and runs 53 tests covering public visibility,
+privacy settings, funding rules, cross-user isolation, column privileges, editor restrictions, slug rules, amount validation,
+financial immutability, audit history, webhook idempotency, double-reservation prevention, admin access, storage folders and rate limits.

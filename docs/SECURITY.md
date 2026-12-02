@@ -1,8 +1,8 @@
 # EverAfter — Security
 
-> Status: **Phase 1.** Secret handling, headers and config validation are built. Auth, RLS and payment
-> controls are designed here and will be implemented (and this document updated with the final policy SQL)
-> in Phases 2–7.
+> Status: **Phase 2.** Secrets, headers, config validation, authentication wiring, the Data Access Layer, RLS and
+> storage policies are built and tested (RLS against PostgreSQL with a Supabase shim — not yet against a hosted project).
+> Payment and reservation controls are designed here and arrive in Phases 5–6.
 
 ## 1. Principles
 
@@ -31,29 +31,59 @@ Set in `next.config.ts` for every route: `X-Content-Type-Options: nosniff`, `Ref
 A strict Content-Security-Policy (nonce-based) is planned for Phase 8 once Razorpay Checkout, PostHog and Sentry origins
 are known — adding it earlier would need repeated loosening.
 
-## 4. Authentication — _Planned (Phase 2–3)_
+## 4. Authentication — _Built (Phase 2); activates when Supabase is configured_
 
-- Supabase Auth, email + password (min 8 chars, checked against Supabase's leaked-password protection when enabled), optional Google OAuth.
-- Email verification required before publishing a wedding.
-- Session cookies: HTTP-only, `Secure`, `SameSite=Lax`, refreshed in `proxy.ts`.
-- Auth errors are generic ("email or password is incorrect") to avoid account enumeration; duplicate-email registration
-  responds the same way as success and sends an email instead.
-- Rate limits on login, register, password reset (Supabase built-ins + app-level limiter).
+| Control                | Implementation                                                                                                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Provider               | Supabase Auth (email + password). Google OAuth: callback route exists (`/auth/callback`); enabling it is a Phase 3 configuration step                                                                        |
+| Password policy        | App: 8–72 chars with a letter and a digit (Zod, client + server). Supabase: `minimum_password_length = 8`, `password_requirements = letters_digits`; enable leaked-password protection on the hosted project |
+| Email verification     | `enable_confirmations = true`; links complete at `/auth/confirm` (token-hash or PKCE code)                                                                                                                   |
+| Sessions               | HTTP-only cookies managed by `@supabase/ssr`; refreshed in `src/proxy.ts` with `getClaims()`; no-cache headers applied whenever auth cookies are set                                                         |
+| Enumeration resistance | Registering an existing email, resetting an unknown email and resending verification all return the same success response; bad credentials get one generic message                                           |
+| Error hygiene          | `mapAuthError()` returns fixed user-facing messages and logs only the provider error code — never emails, passwords or raw provider messages                                                                 |
+| Open redirects         | `?next=` values pass through `safeRedirectPath()` (rejects absolute, protocol-relative, backslash and control-character tricks); recovery links always land on `/reset-password`                             |
+| Rate limits            | Supabase Auth built-in limits (sign-in/sign-up, email sends); app-level `check_rate_limit()` available for public endpoints                                                                                  |
+| Without Supabase       | Auth actions report "Accounts aren't open yet"; protected routes redirect to `/login` (closed, never open)                                                                                                   |
 
-## 5. Authorisation — _Planned_
+## 5. Authorisation — _Built (Phase 2)_
 
-| Actor         | How identified                                                               | Can                                                                                                                                                                  |
-| ------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Guest         | No account                                                                   | Read published public weddings via RPC; create pending contributions and reservations through rate-limited server actions; act on own reservation with the raw token |
-| Couple member | Supabase session + `wedding_members` row                                     | Manage own wedding, items, privacy; read own contributions/reservations                                                                                              |
-| Admin         | Supabase session + `admin_users` row (checked server-side with `is_admin()`) | Platform views, suspend users/weddings, reconcile payments, resolve reports — every action logged in `admin_actions`                                                 |
+| Layer                | What it does                                                                                                                                                                                        | Where                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 1. `proxy.ts`        | Optimistic: signed-out visitors to `/dashboard/*` or `/admin/*` are redirected to `/login?next=…`                                                                                                   | `src/proxy.ts`                               |
+| 2. Data Access Layer | Authoritative: `getCurrentUser()` (verified with the Auth server), `requireUser()`, `requireAdmin()` (non-admins get 404). Every protected page, Server Action and Route Handler calls one of these | `src/features/auth/session.ts`               |
+| 3. Postgres RLS      | Final word on data access, even if layers 1–2 have a bug                                                                                                                                            | `supabase/migrations/20261202120600_rls.sql` |
 
-Admin access is never inferred from client state or a hidden menu. `/admin` layouts call `requireAdmin()` and RLS repeats the check.
+| Actor         | How identified                                                      | Can                                                                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Guest         | No account                                                          | Read published public weddings via `get_public_wedding` / `get_public_wishlist`; (Phases 4–6) create pending contributions and reservations through rate-limited server actions; act on own reservation with the raw token |
+| Couple member | Session + `wedding_members` row + active profile                    | Manage own wedding, items, privacy; read own contributions/reservations. Editors cannot publish or change the slug                                                                                                         |
+| Admin         | Session + `admin_users` row + active profile (`private.is_admin()`) | Platform-wide read; review reports; every decision logged in `admin_actions`                                                                                                                                               |
 
-## 6. Row Level Security — _Planned_
+The secret (service-role) key is only used via `createSupabaseAdminClient()` in `server-only` code, never shipped to the browser.
 
-Summary table in [`DATABASE_SCHEMA.md` §5](./DATABASE_SCHEMA.md#5-row-level-security-summary). Phase 2 will add here, for each table:
-the exact policy SQL, the reason, and the test that proves it (including cross-tenant read/write attempts).
+## 6. Row Level Security — _Built (Phase 2)_
+
+Full table-by-table matrix: [`DATABASE_SCHEMA.md` §6](./DATABASE_SCHEMA.md#6-row-level-security-and-privileges).
+
+**Design decisions and why**
+
+| Decision                                                                                                      | Reason                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Revoke all table privileges from `anon`/`authenticated`, then grant explicitly                                | Does not depend on platform default grants; a new table is inaccessible until deliberately exposed                                                 |
+| Column-level `UPDATE`/`INSERT` grants on `profiles`, `weddings`, `wishlist_items`, `notifications`, `reports` | Users cannot set their own `status`, suspension, ownership, publication timestamp, currency, or move items between weddings — even via the raw API |
+| `reservation_token_hash` not granted to `authenticated`                                                       | Couples see who reserved, never the token material                                                                                                 |
+| Guests read only through security-definer functions                                                           | Exposes exactly the public-safe columns and applies privacy settings server-side                                                                   |
+| Helper functions in `private` schema                                                                          | Policies can use them; the Data API cannot call them                                                                                               |
+| `is_wedding_member` and `is_admin` require an active profile                                                  | Suspension takes effect immediately for data access                                                                                                |
+| Triggers for immutability/append-only/no-delete                                                               | Apply to every role, including `service_role`                                                                                                      |
+| `weddings_select` also matches `owner_id = auth.uid()`                                                        | Lets `INSERT … RETURNING` work before the owner-membership trigger row is visible                                                                  |
+
+**Proof:** `tests/db/rls.test.ts` and `tests/db/public-api.test.ts` (53 tests) attempt cross-couple reads/writes, privilege
+escalation (self-granting admin, editing status/suspension, moving items), anonymous table access, token-hash reads, deletes of
+financial rows and audit-log tampering. A deliberate policy break (contributions readable by everyone) was confirmed to fail the suite.
+
+**Storage:** `wedding-media` writes and listings are restricted to `weddings/<wedding_id>/` for that wedding's members and
+`users/<user_id>/` for that user (`private.can_manage_media`).
 
 ## 7. Guest-facing flows — _Planned_
 
@@ -91,11 +121,14 @@ These need review by qualified legal/compliance advisers before launch — the n
 
 ## 10. Security testing checklist (Phase 8)
 
-- [ ] Cross-user and cross-wedding access attempts (UI, Server Actions, Route Handlers, direct Supabase queries)
-- [ ] RLS tests for every table and role (anon, authenticated, member, admin)
+- [x] Cross-user and cross-wedding access attempts at the database level (direct queries as each role) — `tests/db`
+- [ ] Cross-user attempts through UI, Server Actions and Route Handlers (Phase 3+ as those surfaces ship)
+- [x] RLS tests for every table and role (anon, authenticated, member, editor, admin, service role) — on PostgreSQL + shim
+- [ ] Re-run the RLS suite against a hosted Supabase project (blocked: no project yet)
 - [ ] Admin routes with a non-admin session
 - [ ] Secret exposure: build output and client bundles scanned for `SUPABASE_SECRET_KEY`, `RAZORPAY_KEY_SECRET`, webhook secret
-- [ ] Rate-limit behaviour on public endpoints
+- [x] Rate-limit function behaviour (`check_rate_limit`) — `tests/db`
+- [ ] Rate limits wired into public endpoints (Phases 4–6)
 - [ ] Webhook signature tampering and replay
 - [ ] Reservation token brute-force resistance and expiry
-- [ ] Dependency audit (`npm audit`)
+- [x] Dependency audit (`npm audit`: 0 vulnerabilities, 2 December 2026) — repeat before release

@@ -13,6 +13,8 @@ const pages = [
   "/login",
   "/register",
   "/forgot-password",
+  "/verify-email",
+  "/reset-password",
 ]
 
 for (const path of pages) {

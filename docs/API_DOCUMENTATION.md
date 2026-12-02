@@ -1,8 +1,7 @@
 # EverAfter — API Documentation
 
-> **Status: Design.** No Route Handlers exist yet. The only implemented server operations are the auth Server Actions
-> (§1a), whose backing service is connected in Phase 2–3. Each entry is marked with its target phase and will be
-> updated with final request/response examples when implemented.
+> **Status:** Authentication (§1a–1b) and the database read API (§1c) are implemented (Phase 2). Everything from §2 onwards is
+> design, marked with its target phase, and will be updated with final request/response examples when implemented.
 
 ## 1. Conventions
 
@@ -32,16 +31,41 @@
 | 503  | `SERVICE_UNAVAILABLE` | Integration not configured (e.g. payments disabled)                      |
 | 500  | `INTERNAL_ERROR`      | Logged with a correlation id; no internals leaked                        |
 
-## 1a. Authentication Server Actions — built (Phase 1), service pending (Phase 2–3)
+## 1a. Authentication Server Actions — built (Phase 2)
 
-Defined in `src/features/auth/actions.ts`. Each re-validates its input with the shared Zod schema in
-`src/features/auth/schemas.ts`, then calls the `AuthService` boundary (`src/features/auth/service.ts`).
+Defined in `src/features/auth/actions.ts`. Each re-validates input with the shared Zod schemas
+(`src/features/auth/schemas.ts`) and calls the `AuthService` (`src/features/auth/service.ts`): Supabase Auth when configured,
+otherwise every call returns `SERVICE_UNAVAILABLE` ("Accounts aren't open yet…").
 
-| Action                 | Input                                            | Current result                                                                           | After Phase 3                                                                                           |
-| ---------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `registerAction`       | `{ fullName, email, password, confirmPassword }` | `VALIDATION_ERROR` with `fields`, or `SERVICE_UNAVAILABLE` ("Accounts aren't open yet…") | Supabase `signUp`; success → "check your inbox" (same response whether or not the email already exists) |
-| `loginAction`          | `{ email, password }`                            | as above                                                                                 | Supabase password sign-in; generic error on bad credentials; redirect to `/dashboard`                   |
-| `forgotPasswordAction` | `{ email }`                                      | as above                                                                                 | Supabase reset email; always the same success message                                                   |
+| Action                     | Input                                                    | Success                                                              | Notable failures                                                                         |
+| -------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `registerAction`           | `{ fullName, email, password, confirmPassword }`         | `ok` — the same whether or not the email already exists              | `VALIDATION_ERROR` (fields), `RATE_LIMITED`                                              |
+| `loginAction`              | `{ email, password }`, `next?`                           | `{ redirectTo }` — `next` sanitised to a same-site path, default `/` | `UNAUTHENTICATED` ("Email or password is incorrect."), `FORBIDDEN` (email not confirmed) |
+| `forgotPasswordAction`     | `{ email }`                                              | `ok` — always, unless rate-limited                                   | `RATE_LIMITED`                                                                           |
+| `resendVerificationAction` | `{ email }`                                              | `ok` — always, unless rate-limited                                   | `RATE_LIMITED`                                                                           |
+| `resetPasswordAction`      | `{ password, confirmPassword }` (needs recovery session) | `ok`                                                                 | `UNAUTHENTICATED` (link expired), `VALIDATION_ERROR` (weak/reused password)              |
+| `signOutAction`            | —                                                        | redirects to `/`                                                     | —                                                                                        |
+
+## 1b. Authentication routes — built (Phase 2)
+
+| Method | Path                                               | Purpose                                                                                                               |
+| ------ | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/auth/confirm?token_hash=…&type=…&next=…`         | Completes email confirmation, recovery and email change (`verifyOtp`). Recovery always continues to `/reset-password` |
+| GET    | `/auth/confirm?code=…` and `/auth/callback?code=…` | Completes PKCE links and OAuth (`exchangeCodeForSession`)                                                             |
+
+Both redirect to the sanitised `next` path on success, or to `/login?error=link_invalid` (bad/expired link) or
+`/login?error=auth_unavailable` (Supabase not configured).
+
+## 1c. Database read API (Supabase RPC) — built (Phase 2)
+
+Called with `supabase.rpc(name, args)`; definitions in `supabase/migrations/20261202120700_public_api.sql` and `…0100_weddings.sql`.
+
+| Function                                                 | Caller               | Returns                                                                                                                                                          |
+| -------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_public_wedding({ p_slug })`                         | anon / authenticated | 0–1 rows of public-safe wedding fields (`wedding_date`, `venue`, `city` null unless shown)                                                                       |
+| `get_public_wishlist({ p_wedding_id })`                  | anon / authenticated | Public items with `raised_amount` (null when amounts are private), `funded_percent`, `contributor_count` (null when names are private), `availability` for gifts |
+| `is_slug_available({ p_slug })`                          | authenticated        | `boolean`                                                                                                                                                        |
+| `check_rate_limit({ p_key, p_limit, p_window_seconds })` | service role only    | `boolean` (true = allowed)                                                                                                                                       |
 
 ## 2. Weddings — Phase 3/4
 

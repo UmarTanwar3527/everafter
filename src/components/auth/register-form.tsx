@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { LoaderCircleIcon } from "lucide-react"
 import { useForm } from "react-hook-form"
@@ -47,7 +48,13 @@ export function RegisterForm() {
       <Alert variant="success" title="Check your inbox">
         We&rsquo;ve sent a verification link to{" "}
         <strong className="text-foreground">{sentTo}</strong>. Open it to confirm your email and
-        start building your wishlist.
+        start building your wishlist.{" "}
+        <Link
+          href="/verify-email"
+          className="font-medium text-primary underline-offset-4 hover:underline"
+        >
+          Didn&rsquo;t get it?
+        </Link>
       </Alert>
     )
   }

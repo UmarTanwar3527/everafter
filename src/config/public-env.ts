@@ -13,8 +13,19 @@ function optional<T>(schema: z.ZodType<T>, value: string | undefined): T | undef
   return result.success ? result.data : undefined
 }
 
+const supabaseUrl = optional(z.url(), process.env.NEXT_PUBLIC_SUPABASE_URL)
+// Current key name first; the legacy anon key is accepted as a fallback.
+const supabasePublishableKey =
+  optional(z.string().min(1), process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) ??
+  optional(z.string().min(1), process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+
 export const publicEnv = {
   appUrl: optional(z.url(), process.env.NEXT_PUBLIC_APP_URL) ?? "http://localhost:3000",
+  /** Both values are browser-safe: data access is governed by RLS, not by hiding these. */
+  supabase:
+    supabaseUrl && supabasePublishableKey
+      ? { url: supabaseUrl, publishableKey: supabasePublishableKey }
+      : null,
   supportEmail: optional(z.email(), process.env.NEXT_PUBLIC_SUPPORT_EMAIL),
   social: {
     instagram: optional(httpsUrl, process.env.NEXT_PUBLIC_INSTAGRAM_URL),

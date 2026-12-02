@@ -49,6 +49,21 @@ export const loginSchema = z.object({
 
 export const forgotPasswordSchema = z.object({ email })
 
+/** Used by "resend verification email". */
+export const emailOnlySchema = z.object({ email })
+
+export const resetPasswordSchema = z
+  .object({
+    password: newPassword,
+    confirmPassword: z.string().min(1, "Please confirm your password"),
+  })
+  .refine((values) => values.password === values.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "Passwords do not match",
+  })
+
 export type RegisterInput = z.input<typeof registerSchema>
 export type LoginInput = z.input<typeof loginSchema>
 export type ForgotPasswordInput = z.input<typeof forgotPasswordSchema>
+export type EmailOnlyInput = z.input<typeof emailOnlySchema>
+export type ResetPasswordInput = z.input<typeof resetPasswordSchema>

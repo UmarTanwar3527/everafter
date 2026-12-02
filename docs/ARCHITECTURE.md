@@ -5,22 +5,22 @@
 
 ## 1. Stack
 
-| Layer                     | Choice                                                                                               | Version (installed)       | Status            |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------- | ----------------- |
-| Framework                 | Next.js App Router, Turbopack, **Cache Components + Partial Prefetching**                            | 16.4.6                    | Built             |
-| UI runtime                | React                                                                                                | 19.3.0                    | Built             |
-| Language                  | TypeScript (`strict`)                                                                                | 5.9                       | Built             |
-| Styling                   | Tailwind CSS v4 (CSS-first config in `globals.css`)                                                  | 4.3.3                     | Built             |
-| Components                | shadcn/ui (`radix-nova` style, Radix primitives), `cn` class merger                                  | shadcn 4.23               | Built             |
-| Icons                     | lucide-react                                                                                         | 1.86                      | Built             |
-| Animation                 | CSS (tw-animate-css, scroll-driven) first; `motion` (Framer Motion successor) for interactive pieces | motion 14                 | Built (CSS)       |
-| Forms / validation        | React Hook Form + Zod 4 (`@hookform/resolvers`)                                                      | RHF 7.92, Zod 4.6         | Built             |
-| Database / Auth / Storage | Supabase (Postgres, Auth, Storage, Realtime) via `@supabase/ssr`                                     | —                         | Planned (Phase 2) |
-| Payments                  | Provider interface; Razorpay adapter + test adapter                                                  | —                         | Planned (Phase 5) |
-| Email                     | Resend                                                                                               | —                         | Planned (Phase 7) |
-| Analytics / errors        | PostHog, Sentry                                                                                      | —                         | Planned (Phase 8) |
-| Tests                     | Vitest + RTL (jsdom), Playwright                                                                     | Vitest 5, Playwright 1.65 | Built (tooling)   |
-| Hosting                   | Vercel                                                                                               | —                         | Planned           |
+| Layer                     | Choice                                                                                                              | Version (installed)       | Status                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------- |
+| Framework                 | Next.js App Router, Turbopack, **Cache Components + Partial Prefetching**                                           | 16.4.6                    | Built                                                   |
+| UI runtime                | React                                                                                                               | 19.3.0                    | Built                                                   |
+| Language                  | TypeScript (`strict`)                                                                                               | 5.9                       | Built                                                   |
+| Styling                   | Tailwind CSS v4 (CSS-first config in `globals.css`)                                                                 | 4.3.3                     | Built                                                   |
+| Components                | shadcn/ui (`radix-nova` style, Radix primitives), `cn` class merger                                                 | shadcn 4.23               | Built                                                   |
+| Icons                     | lucide-react                                                                                                        | 1.86                      | Built                                                   |
+| Animation                 | CSS (tw-animate-css, scroll-driven) first; `motion` (Framer Motion successor) for interactive pieces                | motion 14                 | Built (CSS)                                             |
+| Forms / validation        | React Hook Form + Zod 4 (`@hookform/resolvers`)                                                                     | RHF 7.92, Zod 4.6         | Built                                                   |
+| Database / Auth / Storage | Supabase (Postgres, Auth, Storage) via `@supabase/ssr` 0.12 + `@supabase/supabase-js` 2.120; Supabase CLI 3.5 (dev) | —                         | Built (Phase 2) — not yet connected to a hosted project |
+| Payments                  | Provider interface; Razorpay adapter + test adapter                                                                 | —                         | Planned (Phase 5)                                       |
+| Email                     | Resend                                                                                                              | —                         | Planned (Phase 7)                                       |
+| Analytics / errors        | PostHog, Sentry                                                                                                     | —                         | Planned (Phase 8)                                       |
+| Tests                     | Vitest + RTL (jsdom), Playwright                                                                                    | Vitest 5, Playwright 1.65 | Built (tooling)                                         |
+| Hosting                   | Vercel                                                                                                              | —                         | Planned                                                 |
 
 Runtime: Node.js 24 LTS, npm 11.
 
@@ -61,19 +61,26 @@ src/
 │   ├── wedding/ contribution/ gifts/ dashboard/   (later phases)
 ├── content/                Static marketing copy: categories, FAQ, clearly-labelled sample wishlist
 ├── features/               Business logic per domain: schemas, server actions, queries, services
-│   ├── auth/               schemas.ts (Zod), actions.ts (Server Actions), service.ts (auth boundary)
+│   ├── auth/               schemas.ts (Zod), actions.ts (Server Actions), service.ts (Supabase / unavailable),
+│   │                       session.ts (Data Access Layer), confirm-handler.ts (email-link + OAuth completion)
 │   ├── weddings/ wishlist/ contributions/ payments/ reservations/ notifications/   (later phases)
 ├── lib/
 │   ├── money.ts            Paise ⇄ rupees, INR formatting, funding maths (pure, unit-tested)
 │   ├── action-result.ts    Typed `{ ok, data } | { ok, error }` result + Zod error mapping
 │   ├── utils.ts            `cn()` re-export
-│   ├── supabase/ payments/ email/ security/   (later phases)
+│   ├── supabase/           server.ts (user client, RLS), client.ts (browser), admin.ts (secret key, server-only),
+│   │                       proxy.ts (session refresh), config.ts
+│   ├── security/           redirects.ts (open-redirect protection)
+│   ├── payments/ email/    (later phases)
 ├── config/                 site.ts (brand/nav/links), env.ts (server, validated), public-env.ts,
-│                           images.ts (photo registry + alt text), contributions.ts (amount defaults)
-├── hooks/ types/
+│                           images.ts (photo registry + alt text), contributions.ts (amount defaults),
+│                           routes.ts (protected prefixes, post-sign-in destination)
+├── types/database.ts       Generated from migrations (`npm run db:types`) — do not edit
+├── proxy.ts                Session refresh + optimistic route protection
 ├── instrumentation.ts      Startup env validation (and Sentry in Phase 8)
-supabase/                   migrations/, seed.sql, config.toml (Phase 2)
-tests/                      unit/ (Vitest), e2e/ (Playwright)
+supabase/                   config.jsonc (CLI 3.x format), migrations/ (9 files), seed.sql (dev only)
+scripts/                    test-db.sh (disposable Postgres), db-types.mjs, db/lib.mjs
+tests/                      unit/ (Vitest), db/ (RLS + constraints, needs Postgres), e2e/ (Playwright)
 docs/                       This documentation set
 ```
 
@@ -90,16 +97,21 @@ components and call feature-level queries/actions — they never talk to Supabas
 | Dashboard / admin               | Dynamic, per-user, streamed behind `<Suspense>`                        | Never shared-cached (session-specific)                                                          |
 | Webhooks / payment APIs         | Route Handlers (`POST`)                                                | Never cached                                                                                    |
 
-## 5. Authentication and authorisation (Planned — Phase 2/3)
+## 5. Authentication and authorisation (Built — Phase 2)
 
 1. **Supabase Auth** (email + password, optional Google). Sessions in HTTP-only cookies via `@supabase/ssr`.
 2. **`proxy.ts`** refreshes the session cookie and performs optimistic redirects for `/dashboard/*` and `/admin/*`.
-3. **Data Access Layer** (`src/features/auth/session.ts`, `server-only`): `requireUser()`, `requireWeddingMember(weddingId, roles)`,
-   `requireAdmin()`. Every Server Action and Route Handler calls one of these first.
+3. **Data Access Layer** (`src/features/auth/session.ts`, `server-only`): `getCurrentUser()` (verified via the Auth server,
+   memoised per request), `requireUser()`, `requireAdmin()`; `requireWeddingMember()` arrives with the dashboard (Phase 3).
+   Every protected page, Server Action and Route Handler calls one of these first.
 4. **Postgres RLS** is the final line of defence — even a bug in the DAL cannot read another couple's data
    with the user-scoped client.
-5. The **secret (service-role) key** is used only in `server-only` modules for webhooks, admin operations and
-   guarded RPCs. It is never imported into client components (enforced by `import "server-only"`).
+5. The **secret (service-role) key** is used only via `createSupabaseAdminClient()` in `server-only` modules for webhooks,
+   admin operations and guarded RPCs. It is never imported into client components (enforced by `import "server-only"`).
+6. **Without Supabase configured** the app degrades safely: auth actions report that accounts are not open, protected routes
+   redirect to `/login`, and the marketing site is unaffected.
+7. **Auth routes:** `/auth/confirm` and `/auth/callback` complete emailed links (token-hash or PKCE code) and OAuth, then continue to
+   a sanitised `next` path; `/verify-email` and `/reset-password` complete the flows.
 
 ## 6. Data flow — guest contribution (Planned — Phase 4/5)
 

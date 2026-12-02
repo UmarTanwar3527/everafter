@@ -41,14 +41,18 @@ Couples publish a personalised wedding page with **cash dreams** (group-funded) 
 
 ### Phase 2 — Backend foundation
 
-- [ ] Supabase project + `@supabase/ssr` clients (server, browser, service role — server-only)
-- [ ] SQL migrations for every table in `DATABASE_SCHEMA.md` (UUID PKs, `timestamptz`, `bigint` paise)
-- [ ] Check constraints, foreign keys, indexes, `updated_at` triggers, audit tables
-- [ ] RLS on every table + public-safe views / RPCs
-- [ ] Storage buckets and policies for wedding media
-- [ ] Generated database types (`supabase gen types`)
-- [ ] Dev-only seed data (Rahul & Priya, clearly labelled)
-- [ ] RLS test suite (see _Risks_ — needs a database to run against)
+- [x] `@supabase/ssr` clients (server, browser, secret-key admin — server-only) and `proxy.ts` session refresh
+- [x] SQL migrations for every table in `DATABASE_SCHEMA.md` (UUID PKs, `timestamptz`, `bigint` paise)
+- [x] Check constraints, foreign keys, indexes, `updated_at` triggers, audit tables, immutability/no-delete triggers
+- [x] RLS on every table, explicit privileges, public-safe RPCs
+- [x] Storage bucket and policies for wedding media
+- [x] Generated database types (`npm run db:types` — Supabase CLI against the migrations)
+- [x] Dev-only seed data (Rahul & Priya, clearly labelled)
+- [x] RLS/constraint test suite (`npm run test:db`, PostgreSQL + Supabase shim)
+- [x] Authentication: Supabase-backed register / sign-in / reset / resend / sign-out, `/auth/confirm`, `/auth/callback`,
+      `/verify-email`, `/reset-password`, Data Access Layer (`requireUser`, `requireAdmin`), open-redirect protection
+- [ ] **Connect a hosted Supabase project**, `db push`, configure auth settings/templates, and re-verify RLS and the auth
+      flows end to end — _blocked: no project credentials yet_
 
 ### Phase 3 — Couple experience
 
@@ -108,27 +112,27 @@ Couples publish a personalised wedding page with **cash dreams** (group-funded) 
 
 ## 4. Dependencies
 
-| Dependency                                                                                     | Needed from          | Status                                                                         |
-| ---------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------ |
-| Supabase project (URL, publishable key, secret key) **or** Docker + Supabase CLI for local dev | Phase 2              | **Missing** — Docker and the Supabase CLI are not installed on the dev machine |
-| Google OAuth client (optional)                                                                 | Phase 3              | Not configured                                                                 |
-| Razorpay test-mode keys + webhook secret                                                       | Phase 5              | Not configured                                                                 |
-| Razorpay Route / marketplace approval, settlement model, KYC flow                              | Before live payments | **Business/legal decision required**                                           |
-| Resend API key + verified sending domain                                                       | Phase 7              | Not configured                                                                 |
-| PostHog project key, Sentry DSN                                                                | Phase 8              | Not configured                                                                 |
-| Production domain, support email, social accounts                                              | Before launch        | Not provided                                                                   |
-| Licensed brand photography                                                                     | Before launch        | Interim Unsplash images in use — see `ASSET_CREDITS.md`                        |
+| Dependency                                                        | Needed from               | Status                                                                                                               |
+| ----------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Supabase project (URL, publishable key, secret key)               | Phase 2 sign-off, Phase 3 | **Missing.** Phase 2 was built and tested without it (local Postgres + shim); live auth flows and hosted RLS need it |
+| Google OAuth client (optional)                                    | Phase 3                   | Not configured                                                                                                       |
+| Razorpay test-mode keys + webhook secret                          | Phase 5                   | Not configured                                                                                                       |
+| Razorpay Route / marketplace approval, settlement model, KYC flow | Before live payments      | **Business/legal decision required**                                                                                 |
+| Resend API key + verified sending domain                          | Phase 7                   | Not configured                                                                                                       |
+| PostHog project key, Sentry DSN                                   | Phase 8                   | Not configured                                                                                                       |
+| Production domain, support email, social accounts                 | Before launch             | Not provided                                                                                                         |
+| Licensed brand photography                                        | Before launch             | Interim Unsplash images in use — see `ASSET_CREDITS.md`                                                              |
 
 ## 5. Technical risks
 
-| Risk                                                              | Impact                            | Mitigation                                                                                                              |
-| ----------------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Settlement model for third-party (couple) payouts is not approved | Cannot take live money            | Payments behind `PAYMENTS_ENABLED=false`; Route-style linked accounts designed in; activation checklist                 |
-| Overfunding / double counting under concurrent payments           | Financial inaccuracy              | Totals derived from `paid` rows only; guarded Postgres functions with row locks; idempotent webhooks                    |
-| Simultaneous gift reservations                                    | Two guests buy the same gift      | Partial unique index on active reservations + atomic function                                                           |
-| RLS mistakes leaking contributions or guest emails                | Privacy breach                    | Deny-by-default RLS, no public `SELECT` on sensitive tables, public views expose only safe columns, automated RLS tests |
-| Cache Components + per-user data                                  | Stale or leaked personalised data | Never `use cache` around session-specific reads; dashboards stream behind `<Suspense>`; public pages tag-revalidated    |
-| Next.js 16 APIs differ from older docs/examples                   | Subtle bugs                       | Read `node_modules/next/dist/docs` before using an API; `proxy.ts` not `middleware.ts`                                  |
-| No local Supabase (no Docker)                                     | Can't run RLS tests locally       | Use a hosted Supabase dev project, or test SQL against the local Homebrew Postgres 16 with an `auth` schema shim        |
-| Stock photography with identifiable people                        | Model-release / endorsement risk  | Interim images chosen without identifiable faces where possible; replace with licensed shoots before launch             |
-| Regulatory (RBI payment aggregator rules, DPDP Act 2023, GST/tax) | Launch blocker                    | Flagged in `SECURITY.md` / `PAYMENT_FLOW.md`; needs legal and finance sign-off                                          |
+| Risk                                                              | Impact                                    | Mitigation                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Settlement model for third-party (couple) payouts is not approved | Cannot take live money                    | Payments behind `PAYMENTS_ENABLED=false`; Route-style linked accounts designed in; activation checklist                                                                                                                        |
+| Overfunding / double counting under concurrent payments           | Financial inaccuracy                      | Totals derived from `paid` rows only; guarded Postgres functions with row locks; idempotent webhooks                                                                                                                           |
+| Simultaneous gift reservations                                    | Two guests buy the same gift              | Partial unique index on active reservations + atomic function                                                                                                                                                                  |
+| RLS mistakes leaking contributions or guest emails                | Privacy breach                            | Deny-by-default RLS, no public `SELECT` on sensitive tables, public views expose only safe columns, automated RLS tests                                                                                                        |
+| Cache Components + per-user data                                  | Stale or leaked personalised data         | Never `use cache` around session-specific reads; dashboards stream behind `<Suspense>`; public pages tag-revalidated                                                                                                           |
+| Next.js 16 APIs differ from older docs/examples                   | Subtle bugs                               | Read `node_modules/next/dist/docs` before using an API; `proxy.ts` not `middleware.ts`                                                                                                                                         |
+| No local Supabase (no Docker)                                     | Can't run the full Supabase stack locally | **Mitigated:** disposable PostgreSQL 16 cluster + Supabase shim (`npm run db:start`, `npm run test:db`); Supabase CLI installed via npm. Residual risk: shim differences from real Supabase until verified on a hosted project |
+| Stock photography with identifiable people                        | Model-release / endorsement risk          | Interim images chosen without identifiable faces where possible; replace with licensed shoots before launch                                                                                                                    |
+| Regulatory (RBI payment aggregator rules, DPDP Act 2023, GST/tax) | Launch blocker                            | Flagged in `SECURITY.md` / `PAYMENT_FLOW.md`; needs legal and finance sign-off                                                                                                                                                 |

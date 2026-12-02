@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import type { Route } from "next"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -35,13 +36,17 @@ export function LoginForm() {
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null)
-    const result = await loginAction(values)
+    // Read at submit time (not via useSearchParams) so the form stays in the static shell.
+    // The server sanitises `next` before it is used.
+    const next = new URLSearchParams(window.location.search).get("next") ?? undefined
+    const result = await loginAction(values, next)
     if (!result.ok) {
       applyServerFieldErrors(setError, result.error.fields, fieldNames)
       setFormError(result.error.message)
       return
     }
-    // On success the action sets the session cookie; refresh so server components see it.
+    // The session cookie is set; navigate and refresh so Server Components see the signed-in user.
+    router.replace(result.data.redirectTo as Route)
     router.refresh()
   })
 

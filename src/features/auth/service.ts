@@ -1,37 +1,190 @@
 import "server-only"
 
-import { fail, type ActionResult } from "@/lib/action-result"
+import type { SupabaseClient } from "@supabase/supabase-js"
+
+import { publicEnv } from "@/config/public-env"
+import { fail, ok, type ActionResult } from "@/lib/action-result"
+import { isSupabaseConfigured } from "@/lib/supabase/config"
+import { createSupabaseServerClient } from "@/lib/supabase/server"
 
 /**
  * Authentication service boundary.
  *
- * Supabase Auth is connected in Phase 2–3 (docs/PROJECT_PLAN.md). Until a Supabase project is
- * provisioned, every auth operation reports — truthfully — that accounts are not available yet,
- * instead of pretending to succeed. The Server Actions, validation and UI are final; only the
- * implementation behind these functions changes.
+ * With Supabase configured, operations run against Supabase Auth as the current request's user.
+ * Without it, every operation reports — truthfully — that accounts are not available yet.
+ *
+ * Responses are enumeration-safe: registering an existing email and requesting a reset for an
+ * unknown email look exactly like success, and failed sign-ins use one generic message.
  */
-
-const ACCOUNTS_NOT_OPEN =
-  "Accounts aren't open yet — we're connecting our secure sign-in service. Please check back soon."
 
 export interface AuthService {
   register(input: { fullName: string; email: string; password: string }): Promise<ActionResult>
   signIn(input: { email: string; password: string }): Promise<ActionResult>
   requestPasswordReset(input: { email: string }): Promise<ActionResult>
+  resendVerification(input: { email: string }): Promise<ActionResult>
+  updatePassword(input: { password: string }): Promise<ActionResult>
+  signOut(): Promise<ActionResult>
 }
 
+export const ACCOUNTS_NOT_OPEN =
+  "Accounts aren't open yet — we're connecting our secure sign-in service. Please check back soon."
+
 const unavailableAuthService: AuthService = {
-  async register() {
-    return fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN)
-  },
-  async signIn() {
-    return fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN)
-  },
-  async requestPasswordReset() {
-    return fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN)
-  },
+  register: async () => fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN),
+  signIn: async () => fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN),
+  requestPasswordReset: async () => fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN),
+  resendVerification: async () => fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN),
+  updatePassword: async () => fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN),
+  signOut: async () => ok(undefined),
+}
+
+type AuthClient = Pick<
+  SupabaseClient["auth"],
+  "signUp" | "signInWithPassword" | "resetPasswordForEmail" | "resend" | "updateUser" | "signOut"
+>
+
+interface AuthErrorLike {
+  code?: string
+  status?: number
+  message?: string
+}
+
+const GENERIC_FAILURE = "Something went wrong on our side. Please try again in a moment."
+
+/** Maps Supabase Auth errors to safe, user-facing results. Never echoes raw provider messages. */
+export function mapAuthError(error: AuthErrorLike, operation: string): ActionResult<never> {
+  switch (error.code) {
+    case "over_request_rate_limit":
+    case "over_email_send_rate_limit":
+      return fail("RATE_LIMITED", "Too many attempts. Please wait a few minutes and try again.")
+    case "weak_password":
+      return fail("VALIDATION_ERROR", "Please choose a stronger password.", {
+        password: [
+          "This password is too weak or has appeared in a data breach. Please choose another.",
+        ],
+      })
+    case "same_password":
+      return fail("VALIDATION_ERROR", "Please choose a new password.", {
+        password: ["Choose a password you haven't used before."],
+      })
+    case "email_address_invalid":
+      return fail("VALIDATION_ERROR", "Please check your email address.", {
+        email: ["Please enter a valid email address"],
+      })
+    case "invalid_credentials":
+      return fail("UNAUTHENTICATED", "Email or password is incorrect.")
+    case "email_not_confirmed":
+      return fail(
+        "FORBIDDEN",
+        "Please confirm your email address first — check your inbox for the verification link."
+      )
+    case "user_banned":
+      return fail("FORBIDDEN", "This account can't sign in at the moment. Please contact support.")
+    case "session_not_found":
+    case "session_expired":
+    case "refresh_token_not_found":
+    case "reauthentication_needed":
+      return fail("UNAUTHENTICATED", "Your link has expired. Please request a new one.")
+    case "signup_disabled":
+    case "email_provider_disabled":
+      return fail(
+        "SERVICE_UNAVAILABLE",
+        "New accounts are temporarily unavailable. Please try again later."
+      )
+    default:
+      // Log the code only — never emails, passwords or tokens.
+      console.error(`[auth] ${operation} failed`, {
+        code: error.code ?? "unknown",
+        status: error.status,
+      })
+      return fail("INTERNAL_ERROR", GENERIC_FAILURE)
+  }
+}
+
+/** Supabase implementation. `getAuth` is injected so the mapping logic can be unit-tested. */
+export function createSupabaseAuthService(
+  getAuth: () => Promise<AuthClient>,
+  appUrl: string
+): AuthService {
+  const link = (path: string) => new URL(path, appUrl).toString()
+
+  return {
+    async register({ fullName, email, password }) {
+      const auth = await getAuth()
+      const { error } = await auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: fullName },
+          emailRedirectTo: link("/auth/confirm?next=/"),
+        },
+      })
+      // An existing email must look like success (no account enumeration); Supabase also obfuscates this.
+      if (error && error.code !== "user_already_exists" && error.code !== "email_exists") {
+        return mapAuthError(error, "register")
+      }
+      return ok(undefined)
+    },
+
+    async signIn({ email, password }) {
+      const auth = await getAuth()
+      const { error } = await auth.signInWithPassword({ email, password })
+      return error ? mapAuthError(error, "signIn") : ok(undefined)
+    },
+
+    async requestPasswordReset({ email }) {
+      const auth = await getAuth()
+      const { error } = await auth.resetPasswordForEmail(email, {
+        redirectTo: link("/auth/confirm?next=/reset-password"),
+      })
+      // Only rate limiting is surfaced; anything else looks like success to avoid revealing accounts.
+      if (
+        error?.code === "over_email_send_rate_limit" ||
+        error?.code === "over_request_rate_limit"
+      ) {
+        return mapAuthError(error, "requestPasswordReset")
+      }
+      if (error)
+        console.error("[auth] requestPasswordReset failed", { code: error.code ?? "unknown" })
+      return ok(undefined)
+    },
+
+    async resendVerification({ email }) {
+      const auth = await getAuth()
+      const { error } = await auth.resend({
+        type: "signup",
+        email,
+        options: { emailRedirectTo: link("/auth/confirm?next=/") },
+      })
+      if (
+        error?.code === "over_email_send_rate_limit" ||
+        error?.code === "over_request_rate_limit"
+      ) {
+        return mapAuthError(error, "resendVerification")
+      }
+      if (error)
+        console.error("[auth] resendVerification failed", { code: error.code ?? "unknown" })
+      return ok(undefined)
+    },
+
+    async updatePassword({ password }) {
+      const auth = await getAuth()
+      const { error } = await auth.updateUser({ password })
+      return error ? mapAuthError(error, "updatePassword") : ok(undefined)
+    },
+
+    async signOut() {
+      const auth = await getAuth()
+      const { error } = await auth.signOut()
+      return error ? mapAuthError(error, "signOut") : ok(undefined)
+    },
+  }
 }
 
 export function getAuthService(): AuthService {
-  return unavailableAuthService
+  if (!isSupabaseConfigured()) return unavailableAuthService
+  return createSupabaseAuthService(
+    async () => (await createSupabaseServerClient()).auth,
+    publicEnv.appUrl
+  )
 }
