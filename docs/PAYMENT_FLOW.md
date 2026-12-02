@@ -1,8 +1,9 @@
 # EverAfter — Payment Flow
 
-> **Status: Design (Phase 5).** No payment code exists yet and **live payments are disabled**
-> (`PAYMENTS_ENABLED=false`). Provider behaviour described below must be re-verified against current
-> Razorpay documentation during Phase 5 and confirmed with Razorpay before activation.
+> **Status: Built (Phase 5), tested locally** — database functions on PostgreSQL (`tests/db/guest-payments.test.ts`),
+> provider/service/webhook logic with unit tests, the full flow with the simulator. **Not yet run against Razorpay test
+> mode** (no keys). Live payments stay disabled until §7 is complete (`PAYMENTS_ENABLED`, `PAYMENTS_LIVE_APPROVED`).
+> Razorpay request/response formats follow its public API documentation; confirm them in test mode before activation.
 
 ## 1. Non-negotiables
 
@@ -15,38 +16,53 @@
 6. Test/simulated transactions are flagged `is_test = true` and visibly labelled everywhere they appear.
 7. Live collection requires an approved settlement structure (see §7). Until then `PAYMENTS_ENABLED=false`.
 
-## 2. Code structure (Phase 5)
+## 2. Code structure (built)
 
 ```text
 src/lib/payments/
-├── payment-provider.ts    interface PaymentProvider { createOrder, verifyCheckoutSignature, verifyWebhook, parseWebhookEvent, fetchPayment, refund }
-├── razorpay-provider.ts   Razorpay REST (Orders, Payments, Refunds, Route transfers) — no SDK lock-in required
-├── test-provider.ts       Simulated provider for local development; refuses to load in production
-├── payment-service.ts     Orchestrates DB functions + provider; the ONLY module the app imports
-├── payment-validation.ts  Zod schemas, amount limits, state-transition table
-└── webhook-handler.ts     Raw-body verification → apply_payment_event()
-src/app/api/webhooks/razorpay/route.ts   POST only, reads raw body, never cached
+├── payment-provider.ts    PaymentProvider { createOrder, verifyCheckoutSignature, verifyWebhookSignature, parseWebhookEvent,
+│                          fetchPayment, fetchOrderPayments, refund } + normalised ProviderEvent
+├── razorpay-provider.ts   Razorpay REST (Orders, Payments, Refunds) with zod-validated responses, 10 s timeouts
+├── test-provider.ts       Simulator for local development; throws if constructed in production
+├── config.ts              Payment mode (disabled / simulated / test / live) and provider selection from validated env
+├── payment-service.ts     The ONLY module the app imports: startCheckout, resumeCheckout, verifyCheckout,
+│                          applyProviderEvent, reconcileOrder, refreshCheckoutStatus, reconcileStuckPayments,
+│                          refundContribution, simulatePayment, reprocessStoredEvent → returns "effects"
+├── payment-validation.ts  Zod schemas (checkout result, Razorpay entities), state machine mirror, payload redaction
+└── webhook-handler.ts     Raw-body verification → durable idempotent receipt → apply → finish
+src/features/contributions/  schemas, service (shared by Server Actions and JSON API), actions, effects
+                             (cache refresh, notifications, analytics after the response)
+src/app/api/webhooks/razorpay/route.ts   POST only, raw body (≤ 256 KB), never cached
+supabase/migrations/20261203110000_payments.sql   create_pending_contribution, attach_payment_order,
+                             record_payment_update, record_refund, record_payment_event, finish_payment_event,
+                             get_contribution_receipt, get_contribution_status, get_payments_to_reconcile
 ```
 
 ## 3. Lifecycle
 
-| #   | Step                            | Where                           | Notes                                                                         |
-| --- | ------------------------------- | ------------------------------- | ----------------------------------------------------------------------------- |
-| 1   | Guest submits amount + details  | Server Action                   | Zod validation, rate limit, honeypot                                          |
-| 2   | Validate wedding + item         | `create_pending_contribution()` | Published, public, not suspended; item active, public, accepts contributions  |
-| 3   | Compute permitted amount        | same function                   | Within wedding min/max; overfunding check under row lock                      |
-| 4   | Create `pending` contribution   | same function                   | `expires_at = now() + 30 min` for abandoned checkouts                         |
-| 5   | Create provider order           | `payment-service`               | `amount` in paise, `receipt = contribution.id`, notes carry IDs only (no PII) |
-| 6   | Return safe checkout data       | Server Action                   | order id, amount, public key id, prefill name/email — **never** secrets       |
-| 7   | Guest pays in provider checkout | Browser                         |                                                                               |
-| 8   | Verify checkout signature       | `POST /api/payments/verify`     | HMAC-SHA256(`order_id                                                         | payment_id`, key secret), constant-time compare → payment `authorized`/`captured` _pending webhook_ |
-| 9   | Webhook confirms                | `POST /api/webhooks/razorpay`   | Verify `X-Razorpay-Signature` over raw body with webhook secret               |
-| 10  | Update records                  | `apply_payment_event()`         | Idempotent; legal transitions only; history row per change                    |
-| 11  | Update totals                   | Derived                         | Funding = Σ paid − Σ processed refunds; `revalidateTag('wedding:<id>')`       |
-| 12  | Notify                          | `after()` → NotificationService | Guest receipt + couple notification; failures logged, never roll back         |
+| #   | Step                            | Where                                                | Notes                                                                                                                                                                                              |
+| --- | ------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Guest submits amount + details  | Server Action                                        | Zod validation, rate limit, honeypot                                                                                                                                                               |
+| 2   | Validate wedding + item         | `create_pending_contribution()`                      | Published, public, not suspended; item active, public, accepts contributions                                                                                                                       |
+| 3   | Compute permitted amount        | same function                                        | Within wedding min/max; overfunding check under row lock                                                                                                                                           |
+| 4   | Create `pending` contribution   | same function                                        | `expires_at = now() + 30 min` for abandoned checkouts                                                                                                                                              |
+| 5   | Create provider order           | `payment-service`                                    | `amount` in paise, `receipt = contribution.id`, notes carry IDs only (no PII)                                                                                                                      |
+| 6   | Return safe checkout data       | Server Action                                        | order id, amount, public key id, prefill name/email — **never** secrets                                                                                                                            |
+| 7   | Guest pays in provider checkout | Browser                                              |                                                                                                                                                                                                    |
+| 8   | Verify checkout signature       | `verifyCheckoutAction` / `POST /api/payments/verify` | HMAC-SHA256(`order_id\|payment_id`, key secret), constant-time compare, **then** `GET /v1/payments/:id` confirms status, order and amount before `record_payment_update(source = checkout_verify)` |
+| 9   | Webhook confirms                | `POST /api/webhooks/razorpay`                        | Verify `X-Razorpay-Signature` over raw body with webhook secret                                                                                                                                    |
+| 10  | Update records                  | `apply_payment_event()`                              | Idempotent; legal transitions only; history row per change                                                                                                                                         |
+| 11  | Update totals                   | Derived                                              | Funding = Σ paid − Σ processed refunds; `revalidateTag('wedding:<id>')`                                                                                                                            |
+| 12  | Notify                          | `after()` → NotificationService                      | Guest receipt + couple notification; failures logged, never roll back                                                                                                                              |
 
-If the webhook is delayed, the pending page polls `GET /api/contributions/[id]/status`; a scheduled reconciliation job
-queries the provider for payments stuck in `pending`/`authorized`.
+If the webhook is delayed, the pending page polls `checkContributionStatusAction` (id + receipt token), which asks
+Razorpay for the order's payments after 20 seconds (on-demand reconciliation). The daily maintenance job reconciles any
+order still `created`/`authorized` after 10 minutes (`get_payments_to_reconcile`). `GET /api/contributions/[id]/status`
+returns `{ status, isTest }` only, for API clients.
+
+**Receipts.** Contribution ids are chosen by the server; the guest's receipt token is `HMAC-SHA256(APP_SECRET, "contribution:" + id)`
+(base64url). Only its SHA-256 is stored (`contributions.access_token_hash`), and `get_contribution_receipt` requires it.
+Receipt emails can therefore link back to `/checkout/success?contribution=…&token=…`.
 
 ## 4. State machines
 
@@ -72,7 +88,9 @@ Any transition not in the table in `payment-validation.ts` is rejected and logge
 
 ## 6. Refunds
 
-- Initiated by admin (Phase 7) or received via `refund.*` webhooks.
+- Initiated by an administrator (Admin → Payments → payment → Refund: amount + reason, audited) through
+  `POST /v1/payments/:id/refund`, or received via `refund.created` / `refund.processed` / `refund.failed` webhooks
+  (idempotent on the provider refund id).
 - Each refund is a `refunds` row; `payments.amount` is untouched; `contributions.refunded_amount` and status are recomputed.
 - Funding totals subtract processed refunds immediately.
 - Couple and guest are notified.
@@ -109,9 +127,20 @@ Startup validation (`src/config/env.ts`, built in Phase 0) enforces: provider se
 cannot be combined with `PAYMENTS_ENABLED=true`; live keys only with explicit approval. The test adapter itself will refuse to
 initialise in production (Phase 5).
 
-## 9. Test adapter
+## 9. Test adapter (simulator)
 
-- `PAYMENT_PROVIDER=test`, development only (refuses to initialise when `NODE_ENV=production`).
-- Creates orders with `test_` IDs, lets the developer choose success / failure / pending, and emits the same internal
-  events as a webhook so the whole pipeline (idempotency, totals, notifications) is exercised.
+- `PAYMENT_PROVIDER=test`, `PAYMENTS_ENABLED=false`, development only (refuses to initialise when `NODE_ENV=production`;
+  `next start` builds therefore never offer it).
+- Creates orders with `test_order_…` ids; `/checkout/simulate` lets the developer choose success / failure / leave pending,
+  recorded as a `payment_events` row and applied through the same `applyProviderEvent` path as a webhook (idempotency,
+  totals, notifications, analytics).
 - Every row it touches has `is_test = true`; dashboards show a **Test transaction** badge; admin totals exclude test rows.
+
+## 10. Razorpay dashboard settings required
+
+- **Payment capture: automatic.** EverAfter does not call the capture API; authorised-but-uncaptured payments are shown
+  as pending and reconciled.
+- Webhook URL `https://<domain>/api/webhooks/razorpay` with secret `RAZORPAY_WEBHOOK_SECRET`; events
+  `payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`, `refund.created`, `refund.processed`, `refund.failed`.
+- The webhook endpoint answers `400` for bad signatures, `200` for duplicates and permanently unprocessable events
+  (recorded as `failed` for admin review), `500` only for transient failures (Razorpay retries).

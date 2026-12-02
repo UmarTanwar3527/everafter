@@ -41,6 +41,17 @@ export const serverEnvSchema = z
     SUPABASE_SECRET_KEY: optionalString,
     NEXT_PUBLIC_GOOGLE_AUTH_ENABLED: booleanFlag(false),
 
+    /** Derives guests' receipt and reservation link tokens. 32+ random characters; rotating it breaks old links. */
+    APP_SECRET: z.preprocess(
+      emptyToUndefined,
+      z.string().min(32, "APP_SECRET must be at least 32 characters").optional()
+    ),
+    /** Bearer token Vercel Cron (or any scheduler) sends to /api/cron/*. */
+    CRON_SECRET: z.preprocess(
+      emptyToUndefined,
+      z.string().min(16, "CRON_SECRET must be at least 16 characters").optional()
+    ),
+
     RESEND_API_KEY: optionalString,
     EMAIL_FROM: optionalString,
 
@@ -57,6 +68,7 @@ export const serverEnvSchema = z
     NEXT_PUBLIC_POSTHOG_KEY: optionalString,
     NEXT_PUBLIC_POSTHOG_HOST: optionalUrl,
     SENTRY_DSN: optionalUrl,
+    NEXT_PUBLIC_SENTRY_DSN: optionalUrl,
 
     NEXT_PUBLIC_SUPPORT_EMAIL: optionalEmail,
     NEXT_PUBLIC_INSTAGRAM_URL: optionalHttpsUrl,
@@ -75,6 +87,17 @@ export const serverEnvSchema = z
         ],
         message:
           "Supabase needs both NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+      })
+    }
+
+    // Guest links (receipts, gift reservations) are signed with APP_SECRET. A production server that
+    // can serve guests (it has the secret key) must not fall back to the development secret.
+    if (env.NODE_ENV === "production" && env.SUPABASE_SECRET_KEY && !env.APP_SECRET) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["APP_SECRET"],
+        message:
+          "APP_SECRET is required in production (generate one with: openssl rand -base64 48)",
       })
     }
 
@@ -167,6 +190,7 @@ export interface IntegrationStatus {
   supabase: boolean
   supabaseAdmin: boolean
   email: boolean
+  cron: boolean
   payments: PaymentMode
   analytics: boolean
   errorMonitoring: boolean
@@ -184,6 +208,7 @@ export function getIntegrationStatus(env: ServerEnv = getServerEnv()): Integrati
     supabase: Boolean(env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
     supabaseAdmin: Boolean(env.NEXT_PUBLIC_SUPABASE_URL && env.SUPABASE_SECRET_KEY),
     email: Boolean(env.RESEND_API_KEY && env.EMAIL_FROM),
+    cron: Boolean(env.CRON_SECRET),
     payments,
     analytics: Boolean(env.NEXT_PUBLIC_POSTHOG_KEY),
     errorMonitoring: Boolean(env.SENTRY_DSN),
@@ -200,7 +225,7 @@ export function validateEnvOnStartup(): void {
     [
       "[EverAfter] Environment validated.",
       `  Supabase: ${label(status.supabase)} (server admin: ${label(status.supabaseAdmin)})`,
-      `  Email: ${label(status.email)}`,
+      `  Email: ${label(status.email)} · Scheduled jobs: ${label(status.cron)}`,
       `  Payments: ${status.payments}`,
       `  Analytics: ${label(status.analytics)} · Error monitoring: ${label(status.errorMonitoring)}`,
     ].join("\n")

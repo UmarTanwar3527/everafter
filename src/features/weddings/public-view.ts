@@ -118,3 +118,31 @@ export function mapPublicWishlistItem(row: WishlistRow): PublicWishlistItem {
         : null,
   }
 }
+
+/** One verified contribution as guests may see it (privacy settings applied by the database). */
+export interface PublicBlessing {
+  id: string
+  itemId: string
+  itemTitle: string
+  /** Null when names are private or the guest chose anonymity. */
+  displayName: string | null
+  /** Null when the couple keeps messages private or the guest left none. */
+  message: string | null
+  /** Null when amounts are private or the guest chose anonymity. */
+  amount: Paise | null
+  givenAt: string
+}
+
+type BlessingRow = Database["public"]["Functions"]["get_public_blessings"]["Returns"][number]
+
+export function mapPublicBlessing(row: BlessingRow): PublicBlessing {
+  return {
+    id: row.id,
+    itemId: row.item_id,
+    itemTitle: row.item_title,
+    displayName: row.display_name ?? null,
+    message: row.message ?? null,
+    amount: toPaise(row.amount),
+    givenAt: row.given_at,
+  }
+}

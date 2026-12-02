@@ -1,5 +1,7 @@
 # EverAfter — Database Schema
 
+> **Update (3 December 2026):** Phases 4–8 are built and tested locally — see `DEVELOPMENT_PROGRESS.md`, `QA_REPORT.md` and, for launch steps, `../MANUAL_SETUP.md`. Sections below marked "Planned" for Phases 4–8 are now implemented as described there.
+
 > **Status: Implemented (Phases 2–3)** in `supabase/migrations/` and verified by `npm run test:db`
 > (69 tests on PostgreSQL 16 with a Supabase compatibility shim). Not yet applied to a hosted Supabase project —
 > see `DEVELOPMENT_PROGRESS.md`. Transactional payment and reservation functions arrive in Phases 5–6.

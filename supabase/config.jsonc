@@ -287,13 +287,26 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // Branded EverAfter templates. On the hosted project, paste the same files into
+      // Authentication → Email Templates (see MANUAL_SETUP.md).
+      "template": {
+        "confirmation": {
+          "subject": "Confirm your email for EverAfter",
+          "content_path": "./supabase/templates/confirmation.html",
+        },
+        "recovery": {
+          "subject": "Reset your EverAfter password",
+          "content_path": "./supabase/templates/recovery.html",
+        },
+        "email_change": {
+          "subject": "Confirm your new email for EverAfter",
+          "content_path": "./supabase/templates/email_change.html",
+        },
+        "magic_link": {
+          "subject": "Your EverAfter sign-in link",
+          "content_path": "./supabase/templates/magic_link.html",
+        },
+      },
 
       // Uncomment to customize notification email template
       // "notification": {

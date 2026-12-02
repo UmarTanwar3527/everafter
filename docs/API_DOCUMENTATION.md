@@ -1,5 +1,7 @@
 # EverAfter — API Documentation
 
+> **Update (3 December 2026):** Phases 4–8 are built and tested locally — see `DEVELOPMENT_PROGRESS.md`, `QA_REPORT.md` and, for launch steps, `../MANUAL_SETUP.md`. Sections below marked "Planned" for Phases 4–8 are now implemented as described there.
+
 > **Status:** Authentication (§1a–1b), the database API (§1c) and the couple's Server Actions (§2–3) are implemented
 > (Phases 2–3). §4 onwards is design, marked with its target phase, and will be updated when implemented.
 

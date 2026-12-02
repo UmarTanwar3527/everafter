@@ -1,19 +1,25 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Suspense } from "react"
+import { FlagIcon } from "lucide-react"
 
+import { TrackEvent } from "@/components/analytics/track-event"
 import { SharePanel } from "@/components/dashboard/share-panel"
+import { GuestItemActions } from "@/components/wedding/guest-item-actions"
 import { WeddingPageView } from "@/components/wedding/wedding-page-view"
-import { getPublicWeddingView } from "@/features/weddings/queries"
+import { WeddingPageSkeleton } from "@/components/wedding/wedding-page-skeleton"
+import { getPublicBlessings, getPublicWeddingView } from "@/features/weddings/public-queries"
 import { publicWeddingUrl } from "@/features/weddings/share"
 import { isValidSlug } from "@/features/weddings/slug"
-import { coupleNames } from "@/features/weddings/types"
-import { mediaUrl } from "@/lib/media"
+import { coupleNames, dreamPath } from "@/features/weddings/types"
+import { weddingJsonLd } from "@/features/weddings/structured-data"
+import { paymentsOpen } from "@/lib/payments/config"
 
 /**
- * Public wedding page (guests, no account). Phase 3 renders the published page with sharing; Phase 4
- * adds tag-revalidated caching, dream detail pages, contribution and reservation actions and OG images.
- * Drafts, private and suspended pages are indistinguishable from pages that don't exist.
+ * Public wedding page (guests, no account). Data is cached per wedding and refreshed on every couple
+ * edit and every verified payment (features/weddings/cache.ts). Drafts, private and suspended pages are
+ * indistinguishable from pages that don't exist.
  */
 
 async function loadView(params: PageProps<"/w/[slug]">["params"]) {
@@ -32,22 +38,17 @@ export async function generateMetadata({ params }: PageProps<"/w/[slug]">): Prom
   const title = wedding.title?.trim() || `${names} — wedding wishlist`
   const description =
     wedding.welcomeMessage ?? `${names} are getting married. Be part of their dreams.`
-  const cover = mediaUrl(wedding.coverImage)
 
   return {
-    title,
+    title: { absolute: `${title} · EverAfter` },
     description,
     // Pages are kept out of search engines unless the couple opts in (brief §25).
     robots: wedding.allowSearchIndexing
       ? { index: true, follow: true }
       : { index: false, follow: false },
     alternates: { canonical: `/w/${wedding.slug}` },
-    openGraph: {
-      title,
-      description,
-      type: "website",
-      ...(cover ? { images: [{ url: cover }] } : {}),
-    },
+    openGraph: { title, description, type: "website", url: `/w/${wedding.slug}` },
+    twitter: { card: "summary_large_image", title, description },
   }
 }
 
@@ -63,32 +64,41 @@ async function PublicWedding({ params }: { params: PageProps<"/w/[slug]">["param
   const view = await loadView(params)
   if (!view) notFound()
 
-  return (
-    <WeddingPageView
-      view={view}
-      closing={
-        <div className="w-full max-w-md">
-          <SharePanel
-            url={publicWeddingUrl(view.wedding.slug)}
-            coupleNames={coupleNames(view.wedding)}
-            from="guest"
-          />
-        </div>
-      }
-    />
-  )
-}
+  const { wedding } = view
+  const blessings = await getPublicBlessings(wedding.id)
+  const open = paymentsOpen()
+  const names = coupleNames(wedding)
 
-function WeddingPageSkeleton() {
   return (
-    <div role="status" aria-live="polite">
-      <span className="sr-only">Loading the wedding page…</span>
-      <div className="h-[28rem] animate-pulse bg-espresso/80 sm:h-[34rem]" aria-hidden="true" />
-      <div className="mx-auto grid max-w-7xl gap-6 px-5 py-16 md:grid-cols-3" aria-hidden="true">
-        {Array.from({ length: 3 }, (_, index) => (
-          <div key={index} className="h-96 animate-pulse rounded-2xl bg-champagne-soft" />
-        ))}
-      </div>
-    </div>
+    <>
+      <WeddingPageView
+        view={view}
+        blessings={blessings}
+        itemHref={(item) => dreamPath(wedding.slug, item.id)}
+        itemAction={(item) => <GuestItemActions item={item} paymentsOpen={open} />}
+        closing={
+          <div className="grid w-full max-w-md gap-6">
+            <SharePanel url={publicWeddingUrl(wedding.slug)} coupleNames={names} from="guest" />
+            <p className="text-sm text-muted-foreground">
+              <Link
+                href={`/w/${wedding.slug}/report`}
+                className="inline-flex items-center gap-1.5 underline-offset-4 hover:text-foreground hover:underline"
+              >
+                <FlagIcon className="size-3.5" aria-hidden="true" />
+                Report this page
+              </Link>
+            </p>
+          </div>
+        }
+      />
+      {wedding.allowSearchIndexing ? (
+        <script
+          type="application/ld+json"
+          // JSON-LD is generated from escaped data (see weddingJsonLd).
+          dangerouslySetInnerHTML={{ __html: weddingJsonLd(wedding) }}
+        />
+      ) : null}
+      <TrackEvent event="wedding_page_viewed" properties={{ wedding_id: wedding.id }} />
+    </>
   )
 }

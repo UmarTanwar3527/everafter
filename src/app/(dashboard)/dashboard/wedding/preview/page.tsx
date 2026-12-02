@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { WeddingPageView } from "@/components/wedding/wedding-page-view"
 import { requireWedding } from "@/features/weddings/access"
-import { getWeddingPreview } from "@/features/weddings/queries"
+import { getBlessingsPreview, getWeddingPreview } from "@/features/weddings/queries"
 import { isWeddingLive } from "@/features/weddings/types"
 
 export const metadata: Metadata = { title: "Preview" }
@@ -23,7 +23,10 @@ export default function PreviewPage() {
 
 async function Preview() {
   const { wedding } = await requireWedding("/dashboard/wedding/preview")
-  const view = await getWeddingPreview(wedding.id)
+  const [view, blessings] = await Promise.all([
+    getWeddingPreview(wedding.id),
+    getBlessingsPreview(wedding.id),
+  ])
   const live = isWeddingLive(wedding)
 
   return (
@@ -47,14 +50,14 @@ async function Preview() {
 
       {live ? null : (
         <Alert variant="warning" title="Not published yet">
-          Guests can&rsquo;t open your page until you publish it. Contribution and reservation
-          buttons appear for guests once online payments and gift reservations are switched on.
+          Guests can&rsquo;t open your page until you publish it. Guests also see
+          &ldquo;Contribute&rdquo; and &ldquo;Reserve&rdquo; buttons on each item.
         </Alert>
       )}
 
       <div className="overflow-hidden rounded-3xl border border-border shadow-lift">
         {view ? (
-          <WeddingPageView view={view} />
+          <WeddingPageView view={view} blessings={blessings} />
         ) : (
           <p className="p-10 text-center text-muted-foreground">
             We couldn&rsquo;t load your preview. Please refresh the page.

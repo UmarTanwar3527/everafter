@@ -1,5 +1,7 @@
 # EverAfter — Architecture
 
+> **Update (3 December 2026):** Phases 4–8 are built and tested locally — see `DEVELOPMENT_PROGRESS.md`, `QA_REPORT.md` and, for launch steps, `../MANUAL_SETUP.md`. Sections below marked "Planned" for Phases 4–8 are now implemented as described there.
+
 > Status legend: **Built** = implemented and verified · **Planned** = designed, not yet implemented.
 > Keep this document in sync with the code; update it in the same change that alters the architecture.
 

@@ -77,9 +77,11 @@ export type Database = {
       }
       contributions: {
         Row: {
+          access_token_hash: string | null
           amount: number
           created_at: string
           expires_at: string
+          flagged_reason: string | null
           guest_email: string
           guest_name: string
           id: string
@@ -95,9 +97,11 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          access_token_hash?: string | null
           amount: number
           created_at?: string
           expires_at?: string
+          flagged_reason?: string | null
           guest_email: string
           guest_name: string
           id?: string
@@ -112,9 +116,11 @@ export type Database = {
           wishlist_item_id: string
         }
         Update: {
+          access_token_hash?: string | null
           amount?: number
           created_at?: string
           expires_at?: string
+          flagged_reason?: string | null
           guest_email?: string
           guest_name?: string
           id?: string
@@ -145,6 +151,60 @@ export type Database = {
           },
         ]
       }
+      email_deliveries: {
+        Row: {
+          attempts: number
+          created_at: string
+          dedupe_key: string
+          error: string | null
+          id: string
+          provider_message_id: string | null
+          recipient_email: string
+          related_wedding_id: string | null
+          sent_at: string | null
+          status: string
+          template: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          dedupe_key: string
+          error?: string | null
+          id?: string
+          provider_message_id?: string | null
+          recipient_email: string
+          related_wedding_id?: string | null
+          sent_at?: string | null
+          status?: string
+          template: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          dedupe_key?: string
+          error?: string | null
+          id?: string
+          provider_message_id?: string | null
+          recipient_email?: string
+          related_wedding_id?: string | null
+          sent_at?: string | null
+          status?: string
+          template?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "email_deliveries_related_wedding_id_fkey"
+            columns: ["related_wedding_id"]
+            isOneToOne: false
+            referencedRelation: "weddings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gift_reservations: {
         Row: {
           cancelled_at: string | null
@@ -154,6 +214,7 @@ export type Database = {
           guest_name: string
           id: string
           purchased_at: string | null
+          reminder_sent_at: string | null
           reservation_token_hash: string
           status: string
           updated_at: string
@@ -169,6 +230,7 @@ export type Database = {
           guest_name: string
           id?: string
           purchased_at?: string | null
+          reminder_sent_at?: string | null
           reservation_token_hash: string
           status?: string
           updated_at?: string
@@ -183,6 +245,7 @@ export type Database = {
           guest_name?: string
           id?: string
           purchased_at?: string | null
+          reminder_sent_at?: string | null
           reservation_token_hash?: string
           status?: string
           updated_at?: string
@@ -210,6 +273,7 @@ export type Database = {
         Row: {
           body: string | null
           created_at: string
+          dedupe_key: string | null
           id: string
           is_read: boolean
           recipient_id: string
@@ -221,6 +285,7 @@ export type Database = {
         Insert: {
           body?: string | null
           created_at?: string
+          dedupe_key?: string | null
           id?: string
           is_read?: boolean
           recipient_id: string
@@ -231,6 +296,7 @@ export type Database = {
         Update: {
           body?: string | null
           created_at?: string
+          dedupe_key?: string | null
           id?: string
           is_read?: boolean
           recipient_id?: string
@@ -838,11 +904,265 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      act_on_reservation: {
+        Args: { p_action: string; p_token_hash: string }
+        Returns: {
+          newly_purchased: boolean
+          outcome: string
+          reservation_id: string
+          status: string
+          wedding_id: string
+        }[]
+      }
+      admin_overview: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          active_reservations: number
+          failed_emails: number
+          failed_payments: number
+          failed_webhooks: number
+          flagged_contributions: number
+          open_reports: number
+          pending_payments: number
+          published_weddings: number
+          refunded_volume: number
+          suspended_users: number
+          suspended_weddings: number
+          total_users: number
+          total_weddings: number
+          verified_contributions: number
+          verified_volume: number
+        }[]
+      }
+      admin_review_report: {
+        Args: { p_notes: string; p_report_id: string; p_status: string }
+        Returns: string
+      }
+      admin_save_category: {
+        Args: {
+          p_id: string
+          p_is_active: boolean
+          p_name: string
+          p_slug: string
+          p_sort_order: number
+        }
+        Returns: string
+      }
+      admin_search_payments: {
+        Args: {
+          p_include_test: boolean
+          p_limit: number
+          p_offset: number
+          p_query: string
+          p_status: string
+        }
+        Returns: {
+          amount: number
+          captured_at: string
+          contribution_id: string
+          contribution_status: string
+          created_at: string
+          failure_reason: string
+          flagged_reason: string
+          guest_email: string
+          guest_name: string
+          is_test: boolean
+          item_title: string
+          method: string
+          payment_id: string
+          payment_status: string
+          provider: string
+          provider_order_id: string
+          provider_payment_id: string
+          refund_count: number
+          refunded_amount: number
+          total_count: number
+          wedding_id: string
+          wedding_slug: string
+        }[]
+      }
+      admin_search_users: {
+        Args: { p_limit: number; p_offset: number; p_query: string; p_status: string }
+        Returns: {
+          admin_role: string
+          created_at: string
+          email: string
+          full_name: string
+          id: string
+          status: string
+          suspended_at: string
+          suspension_reason: string
+          total_count: number
+          wedding_count: number
+        }[]
+      }
+      admin_search_weddings: {
+        Args: { p_filter: string; p_limit: number; p_offset: number; p_query: string }
+        Returns: {
+          city: string
+          created_at: string
+          id: string
+          is_public: boolean
+          item_count: number
+          open_reports: number
+          owner_email: string
+          owner_id: string
+          partner_one_name: string
+          partner_two_name: string
+          slug: string
+          status: string
+          suspended_at: string
+          suspension_reason: string
+          title: string
+          total_count: number
+          verified_volume: number
+          wedding_date: string
+        }[]
+      }
+      admin_set_user_suspension: {
+        Args: { p_reason: string; p_suspend: boolean; p_user_id: string }
+        Returns: string
+      }
+      admin_set_wedding_suspension: {
+        Args: { p_reason: string; p_suspend: boolean; p_wedding_id: string }
+        Returns: string
+      }
+      attach_payment_order: {
+        Args: {
+          p_contribution_id: string
+          p_is_test: boolean
+          p_order_id: string
+          p_provider: string
+        }
+        Returns: string
+      }
       check_rate_limit: {
         Args: { p_key: string; p_limit: number; p_window_seconds: number }
         Returns: boolean
       }
+      claim_email_delivery: {
+        Args: {
+          p_dedupe_key: string
+          p_recipient: string
+          p_template: string
+          p_wedding_id: string
+        }
+        Returns: string
+      }
+      create_gift_reservation: {
+        Args: {
+          p_guest_email: string
+          p_guest_name: string
+          p_hold_days?: number
+          p_item_id: string
+          p_reservation_id: string
+          p_token_hash: string
+        }
+        Returns: {
+          expires_at: string
+          outcome: string
+          reservation_id: string
+          wedding_id: string
+        }[]
+      }
+      create_pending_contribution: {
+        Args: {
+          p_access_token_hash: string
+          p_amount: number
+          p_contribution_id: string
+          p_guest_email: string
+          p_guest_name: string
+          p_is_anonymous: boolean
+          p_is_test: boolean
+          p_item_id: string
+          p_message: string
+        }
+        Returns: {
+          contribution_id: string
+          expires_at: string
+          max_amount: number
+          min_amount: number
+          outcome: string
+          wedding_id: string
+        }[]
+      }
+      expire_stale_records: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          contributions_expired: number
+          reservations_expired: number
+        }[]
+      }
+      find_orphaned_media: {
+        Args: { p_limit: number; p_min_age_hours: number }
+        Returns: {
+          created_at: string
+          name: string
+        }[]
+      }
+      finish_email_delivery: {
+        Args: { p_error: string; p_id: string; p_message_id: string; p_status: string }
+        Returns: undefined
+      }
+      finish_payment_event: {
+        Args: { p_error: string; p_id: string; p_status: string }
+        Returns: undefined
+      }
       first_available_slug: { Args: { p_candidates: string[] }; Returns: string }
+      get_blessings_preview: {
+        Args: { p_item_id?: string; p_limit?: number; p_wedding_id: string }
+        Returns: {
+          amount: number
+          display_name: string
+          given_at: string
+          id: string
+          item_id: string
+          item_title: string
+          message: string
+        }[]
+      }
+      get_contribution_limits: {
+        Args: { p_item_id: string }
+        Returns: {
+          accepts: boolean
+          max_amount: number
+          min_amount: number
+          reason: string
+        }[]
+      }
+      get_contribution_receipt: {
+        Args: { p_contribution_id: string; p_token_hash: string }
+        Returns: {
+          amount: number
+          created_at: string
+          expires_at: string
+          failure_reason: string
+          guest_name: string
+          id: string
+          is_anonymous: boolean
+          is_test: boolean
+          item_id: string
+          item_title: string
+          item_type: string
+          message: string
+          paid_at: string
+          partner_one_name: string
+          partner_two_name: string
+          payment_status: string
+          provider: string
+          provider_order_id: string
+          refunded_amount: number
+          status: string
+          wedding_slug: string
+        }[]
+      }
+      get_contribution_status: {
+        Args: { p_contribution_id: string }
+        Returns: {
+          is_test: boolean
+          status: string
+        }[]
+      }
       get_dashboard_wishlist: {
         Args: { p_wedding_id: string }
         Returns: {
@@ -871,6 +1191,37 @@ export type Database = {
           updated_at: string
         }[]
       }
+      get_indexable_weddings: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          slug: string
+          updated_at: string
+        }[]
+      }
+      get_payments_to_reconcile: {
+        Args: { p_limit: number; p_min_age_seconds: number }
+        Returns: {
+          contribution_id: string
+          created_at: string
+          payment_id: string
+          provider: string
+          provider_order_id: string
+          status: string
+        }[]
+      }
+      get_public_blessings: {
+        Args: { p_item_id?: string; p_limit?: number; p_wedding_id: string }
+        Returns: {
+          amount: number
+          display_name: string
+          given_at: string
+          id: string
+          item_id: string
+          item_title: string
+          message: string
+        }[]
+      }
+      get_public_item_slug: { Args: { p_item_id: string }; Returns: string }
       get_public_wedding: {
         Args: { p_slug: string }
         Returns: {
@@ -920,6 +1271,42 @@ export type Database = {
           suggested_amounts: number[]
           target_amount: number
           title: string
+        }[]
+      }
+      get_reservation_by_token: {
+        Args: { p_token_hash: string }
+        Returns: {
+          can_extend: boolean
+          cancelled_at: string
+          created_at: string
+          expires_at: string
+          external_url: string
+          guest_email: string
+          guest_name: string
+          id: string
+          item_description: string
+          item_id: string
+          item_image_url: string
+          item_title: string
+          partner_one_name: string
+          partner_two_name: string
+          product_price: number
+          purchased_at: string
+          status: string
+          wedding_id: string
+          wedding_slug: string
+        }[]
+      }
+      get_reservations_due_reminder: {
+        Args: { p_limit: number; p_within_hours: number }
+        Returns: {
+          expires_at: string
+          guest_email: string
+          guest_name: string
+          id: string
+          item_title: string
+          partner_one_name: string
+          partner_two_name: string
         }[]
       }
       get_wedding_activity: {
@@ -1004,9 +1391,79 @@ export type Database = {
         }[]
       }
       is_slug_available: { Args: { p_slug: string }; Returns: boolean }
+      log_admin_action: {
+        Args: {
+          p_action: string
+          p_admin_id: string
+          p_metadata: Json
+          p_reason: string
+          p_target_id: string
+          p_target_type: string
+        }
+        Returns: undefined
+      }
+      manage_gift_reservation: {
+        Args: { p_action: string; p_reservation_id: string }
+        Returns: string
+      }
+      mark_reservation_reminded: { Args: { p_reservation_id: string }; Returns: undefined }
+      record_payment_event: {
+        Args: { p_event_id: string; p_event_type: string; p_payload: Json; p_provider: string }
+        Returns: {
+          id: string
+          is_new: boolean
+          status: string
+        }[]
+      }
+      record_payment_update: {
+        Args: {
+          p_amount: number
+          p_event_id: string
+          p_failure_reason: string
+          p_method: string
+          p_order_id: string
+          p_payment_id: string
+          p_provider: string
+          p_source: string
+          p_status: string
+        }
+        Returns: {
+          contribution_id: string
+          contribution_status: string
+          flagged_reason: string
+          newly_paid: boolean
+          outcome: string
+          wedding_id: string
+        }[]
+      }
+      record_refund: {
+        Args: {
+          p_amount: number
+          p_event_id: string
+          p_initiated_by: string
+          p_provider: string
+          p_provider_payment_id: string
+          p_provider_refund_id: string
+          p_reason: string
+          p_source: string
+          p_status: string
+        }
+        Returns: {
+          contribution_id: string
+          contribution_status: string
+          outcome: string
+          refund_id: string
+          refunded_total: number
+          wedding_id: string
+        }[]
+      }
       reorder_wishlist_items: {
         Args: { p_item_ids: string[]; p_wedding_id: string }
         Returns: number
+      }
+      submit_wedding_report: {
+        Args: { p_description: string; p_reason: string; p_reporter_email: string; p_slug: string }
+        Returns: string
       }
     }
     Enums: {

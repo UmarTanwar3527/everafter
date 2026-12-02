@@ -1,5 +1,7 @@
 # EverAfter — Security
 
+> **Update (3 December 2026):** Phases 4–8 are built and tested locally — see `DEVELOPMENT_PROGRESS.md`, `QA_REPORT.md` and, for launch steps, `../MANUAL_SETUP.md`. Sections below marked "Planned" for Phases 4–8 are now implemented as described there.
+
 > Status: **Phase 3.** Secrets, headers, config validation, authentication, the Data Access Layer, RLS, storage policies and
 > the couple's dashboard controls (§7) are built and tested (RLS against PostgreSQL with a Supabase shim — not yet against a
 > hosted project). Guest, payment and reservation controls are designed here and arrive in Phases 4–6.

@@ -24,6 +24,7 @@ import {
   resumeStep,
   stepPath,
 } from "@/features/weddings/onboarding"
+import { getUnreadNotificationCount } from "@/features/notifications/queries"
 import { getWeddingActivity, getWeddingStats } from "@/features/weddings/queries"
 import { publicWeddingUrl } from "@/features/weddings/share"
 import {
@@ -49,10 +50,11 @@ export default function DashboardOverviewPage() {
 
 async function Overview() {
   const { wedding, role, user } = await requireWedding("/dashboard")
-  const [stats, activity, items] = await Promise.all([
+  const [stats, activity, items, unread] = await Promise.all([
     getWeddingStats(wedding.id),
     getWeddingActivity(wedding.id, 8),
     getDashboardWishlist(wedding.id),
+    getUnreadNotificationCount(),
   ])
 
   const live = isWeddingLive(wedding)
@@ -98,6 +100,19 @@ async function Overview() {
                 </Link>
               </Button>
             </span>
+          </Alert>
+        ) : null}
+        {unread > 0 ? (
+          <Alert
+            variant="success"
+            title={`${unread} new ${unread === 1 ? "notification" : "notifications"}`}
+          >
+            <Link
+              href="/dashboard/notifications"
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              See what&rsquo;s new
+            </Link>
           </Alert>
         ) : null}
         {stats.includesTestData ? (

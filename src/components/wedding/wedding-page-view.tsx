@@ -1,18 +1,28 @@
+import type { Route } from "next"
 import Image from "next/image"
 import { CalendarHeartIcon, HeartIcon, MapPinIcon } from "lucide-react"
 
 import { Container } from "@/components/layout/container"
+import { BlessingsWall } from "@/components/wedding/blessings-wall"
 import { DreamCard } from "@/components/wishlist/dream-card"
 import { GiftCard } from "@/components/wishlist/gift-card"
-import type { PublicWeddingView, PublicWishlistItem } from "@/features/weddings/public-view"
+import type {
+  PublicBlessing,
+  PublicWeddingView,
+  PublicWishlistItem,
+} from "@/features/weddings/public-view"
 import { coupleNames } from "@/features/weddings/types"
 import { formatWeddingDate } from "@/lib/dates"
 import { mediaUrl } from "@/lib/media"
 
 interface WeddingPageViewProps {
   view: PublicWeddingView
-  /** Call to action for an item (guest contribution/reservation links arrive in Phases 4–6). */
+  /** Verified blessings, already filtered by the couple's privacy settings. */
+  blessings?: PublicBlessing[]
+  /** Call to action for an item (guest pages: contribute / reserve). Omitted in the couple's preview. */
   itemAction?: (item: PublicWishlistItem) => React.ReactNode
+  /** Link from each card to the item's own page (guest pages only). */
+  itemHref?: (item: PublicWishlistItem) => Route
   /** Extra content for the closing section, e.g. share buttons. */
   closing?: React.ReactNode
 }
@@ -26,10 +36,12 @@ function WishlistCard({
   item,
   showAmounts,
   action,
+  href,
 }: {
   item: PublicWishlistItem
   showAmounts: boolean
   action?: React.ReactNode
+  href?: Route
 }) {
   if (item.itemType === "physical") {
     return (
@@ -41,6 +53,7 @@ function WishlistCard({
         price={item.productPrice ?? 0}
         status={item.availability ?? "available"}
         action={action}
+        href={href}
       />
     )
   }
@@ -56,6 +69,7 @@ function WishlistCard({
       contributors={item.contributorCount ?? undefined}
       showAmounts={showAmounts}
       action={action}
+      href={href}
     />
   )
 }
@@ -64,7 +78,13 @@ function WishlistCard({
  * The couple's wedding page as guests see it. Data arrives with privacy settings already applied by
  * the database, so this component cannot reveal more than the couple allows.
  */
-export function WeddingPageView({ view, itemAction, closing }: WeddingPageViewProps) {
+export function WeddingPageView({
+  view,
+  blessings = [],
+  itemAction,
+  itemHref,
+  closing,
+}: WeddingPageViewProps) {
   const { wedding, items } = view
   const names = coupleNames(wedding)
   const title = wedding.title?.trim() || names
@@ -183,6 +203,7 @@ export function WeddingPageView({ view, itemAction, closing }: WeddingPageViewPr
                     item={item}
                     showAmounts={wedding.showContributionAmounts}
                     action={itemAction?.(item)}
+                    href={itemHref?.(item)}
                   />
                 </li>
               ))}
@@ -194,6 +215,15 @@ export function WeddingPageView({ view, itemAction, closing }: WeddingPageViewPr
           )}
         </Container>
       </section>
+
+      {/* Blessings (only what the couple chose to show) */}
+      {blessings.length > 0 ? (
+        <div className="bg-warm-white py-16 sm:py-24">
+          <Container>
+            <BlessingsWall blessings={blessings} />
+          </Container>
+        </div>
+      ) : null}
 
       {/* Closing */}
       <section aria-labelledby="closing-heading" className="bg-champagne-soft py-16 sm:py-24">

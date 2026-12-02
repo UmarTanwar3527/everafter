@@ -4,7 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createFakeDb, USER_ID, WEDDING_ID } from "../helpers/fake-supabase"
 
 const refresh = vi.fn()
-vi.mock("next/cache", () => ({ refresh }))
+const updateTag = vi.fn()
+const revalidateTag = vi.fn()
+vi.mock("next/cache", () => ({ refresh, updateTag, revalidateTag }))
+
+const notifyWeddingPublished = vi.fn(async () => undefined)
+vi.mock("@/features/notifications/service", () => ({ notifyWeddingPublished }))
 
 const authoriseUser = vi.fn()
 const authoriseWedding = vi.fn()
@@ -91,6 +96,33 @@ describe("wedding actions", () => {
     })
     expect(result).toEqual({ ok: true, data: { next: "/onboarding/details" } })
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("refresh the cached guest page whenever the couple changes it", async () => {
+    fake = createFakeDb({ from: () => ({ data: { id: WEDDING_ID } }) })
+    const result = await saveDetailsAction({
+      weddingDate: "2027-02-20",
+      city: "Jaipur",
+      venue: "",
+      story: "",
+    })
+    expect(result.ok).toBe(true)
+    expect(updateTag).toHaveBeenCalledWith(`wedding:${WEDDING_ID}`)
+    expect(updateTag).toHaveBeenCalledWith("wedding-slug:rahul-priya")
+    expect(revalidateTag).not.toHaveBeenCalled()
+  })
+
+  it("refresh the guest page (and sitemap) when a wedding is published", async () => {
+    fake = createFakeDb({
+      from: (query) =>
+        query.table === "wishlist_items" ? { data: null, count: 1 } : { data: { id: WEDDING_ID } },
+    })
+    const result = await publishWeddingAction()
+    expect(result).toEqual({ ok: true, data: undefined })
+    expect(updateTag).toHaveBeenCalledWith(`wedding:${WEDDING_ID}`)
+    expect(updateTag).toHaveBeenCalledWith("sitemap:weddings")
+    // The "your page is live" notification is scheduled after the response.
+    await vi.waitFor(() => expect(notifyWeddingPublished).toHaveBeenCalledWith(WEDDING_ID))
   })
 
   it("never let an editor publish", async () => {

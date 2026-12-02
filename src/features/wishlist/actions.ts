@@ -3,7 +3,8 @@
 import { refresh } from "next/cache"
 import { z } from "zod"
 
-import { authoriseWedding } from "@/features/weddings/access"
+import { authoriseWedding, type WeddingSession } from "@/features/weddings/access"
+import { expireWeddingCacheFromAction } from "@/features/weddings/cache"
 import { completeOnboardingStep } from "@/features/weddings/service"
 import { itemSchema } from "@/features/wishlist/schemas"
 import {
@@ -15,9 +16,14 @@ import {
 } from "@/features/wishlist/service"
 import { ITEM_STATUSES } from "@/features/wishlist/types"
 import { fail, validationFailure, type ActionResult } from "@/lib/action-result"
+import { analyticsUserId, trackServerEvent } from "@/lib/analytics/server"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
-/** Wishlist Server Actions: validate → authorise (DAL) → service → refresh. */
+/** Wishlist Server Actions: validate → authorise (DAL) → service → refresh guest page and dashboard. */
+
+function refreshGuestPage(session: WeddingSession) {
+  expireWeddingCacheFromAction({ id: session.wedding.id })
+}
 
 const itemId = z.uuid("That item could not be found")
 
@@ -48,10 +54,16 @@ export async function saveWishlistItemAction(
     : await createItem(db, session.data, user.id, parsed.data)
   if (!result.ok) return result
 
+  if (!opts.data.itemId) {
+    trackServerEvent("wishlist_item_created", analyticsUserId(user.id), {
+      item_type: parsed.data.itemType,
+    })
+  }
   if (opts.data.onboarding) {
     const step = await completeOnboardingStep(db, session.data, 5)
     if (!step.ok) return step
   }
+  refreshGuestPage(session.data)
   refresh()
   return result
 }
@@ -71,7 +83,10 @@ export async function setWishlistItemStatusAction(
     parsed.data.id,
     parsed.data.status
   )
-  if (result.ok) refresh()
+  if (result.ok) {
+    refreshGuestPage(session.data)
+    refresh()
+  }
   return result
 }
 
@@ -90,7 +105,10 @@ export async function removeWishlistItemAction(
     session.data.user.id,
     parsed.data
   )
-  if (result.ok) refresh()
+  if (result.ok) {
+    refreshGuestPage(session.data)
+    refresh()
+  }
   return result
 }
 
@@ -101,6 +119,9 @@ export async function reorderWishlistAction(ids: unknown): Promise<ActionResult>
   const session = await authoriseWedding()
   if (!session.ok) return session
   const result = await reorderItems(await createSupabaseServerClient(), session.data, parsed.data)
-  if (result.ok) refresh()
+  if (result.ok) {
+    refreshGuestPage(session.data)
+    refresh()
+  }
   return result
 }

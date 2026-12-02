@@ -100,3 +100,28 @@ describe("parseServerEnv", () => {
     ).toThrow(/https/)
   })
 })
+
+describe("guest link and scheduler secrets", () => {
+  const supabase = {
+    NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co",
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "pk",
+    SUPABASE_SECRET_KEY: "sk",
+  }
+
+  it("requires APP_SECRET in production once the server can serve guests", () => {
+    expect(() => parseServerEnv({ NODE_ENV: "production", ...supabase })).toThrow(
+      /APP_SECRET is required/
+    )
+    expect(() =>
+      parseServerEnv({ NODE_ENV: "production", ...supabase, APP_SECRET: "x".repeat(48) })
+    ).not.toThrow()
+    // Without the secret key the server can't act for guests, so no secret is needed yet.
+    expect(() => parseServerEnv({ NODE_ENV: "production" })).not.toThrow()
+    expect(() => parseServerEnv({ NODE_ENV: "development", ...supabase })).not.toThrow()
+  })
+
+  it("rejects short secrets", () => {
+    expect(() => parseServerEnv({ APP_SECRET: "too-short" })).toThrow(/at least 32/)
+    expect(() => parseServerEnv({ CRON_SECRET: "short" })).toThrow(/at least 16/)
+  })
+})

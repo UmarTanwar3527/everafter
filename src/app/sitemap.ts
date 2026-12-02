@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next"
 
 import { siteConfig } from "@/config/site"
+import { getIndexableWeddings } from "@/features/weddings/public-queries"
+import { publicWeddingPath } from "@/features/weddings/types"
 
 const marketingRoutes = [
   { path: "/", priority: 1 },
@@ -14,13 +16,22 @@ const marketingRoutes = [
 ] as const
 
 /**
- * Marketing pages only. Wedding pages are added in Phase 4 — and only those whose couples
- * explicitly allow search indexing.
+ * Marketing pages plus wedding pages whose couples explicitly allow search engines (brief §25).
+ * Every other wedding page is `noindex` and never listed here.
  */
-export default function sitemap(): MetadataRoute.Sitemap {
-  return marketingRoutes.map(({ path, priority }) => ({
-    url: new URL(path, siteConfig.url).toString(),
-    changeFrequency: "monthly",
-    priority,
-  }))
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const weddings = await getIndexableWeddings().catch(() => [])
+  return [
+    ...marketingRoutes.map(({ path, priority }) => ({
+      url: new URL(path, siteConfig.url).toString(),
+      changeFrequency: "monthly" as const,
+      priority,
+    })),
+    ...weddings.map((wedding) => ({
+      url: new URL(publicWeddingPath(wedding.slug), siteConfig.url).toString(),
+      lastModified: wedding.updatedAt,
+      changeFrequency: "weekly" as const,
+      priority: 0.5,
+    })),
+  ]
 }

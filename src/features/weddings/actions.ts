@@ -4,7 +4,9 @@ import type { Route } from "next"
 import { refresh } from "next/cache"
 import { z } from "zod"
 
-import { authoriseUser, authoriseWedding } from "@/features/weddings/access"
+import { notifyWeddingPublished } from "@/features/notifications/service"
+import { authoriseUser, authoriseWedding, type WeddingSession } from "@/features/weddings/access"
+import { expireWeddingCacheFromAction } from "@/features/weddings/cache"
 import { stepPath } from "@/features/weddings/onboarding"
 import { getWeddingContextForUser } from "@/features/weddings/queries"
 import {
@@ -29,6 +31,8 @@ import {
 } from "@/features/weddings/service"
 import { slugSchema } from "@/features/weddings/slug"
 import { fail, ok, validationFailure, type ActionResult } from "@/lib/action-result"
+import { analyticsUserId, trackServerEvent } from "@/lib/analytics/server"
+import { runAfterResponse } from "@/lib/background"
 import { isWithinRateLimit } from "@/lib/security/rate-limit"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
@@ -39,6 +43,18 @@ import { createSupabaseServerClient } from "@/lib/supabase/server"
  */
 
 type StepResult = ActionResult<{ next: Route }>
+
+/** Guests see changes immediately: expire the cached public page (and sitemap when relevant). */
+function refreshGuestPage(
+  session: Pick<WeddingSession, "wedding">,
+  options: { sitemap?: boolean } = {}
+) {
+  expireWeddingCacheFromAction({
+    id: session.wedding.id,
+    slugs: [session.wedding.slug],
+    sitemap: options.sitemap,
+  })
+}
 
 const actorFrom = (user: { id: string; emailConfirmed: boolean }): Actor => ({
   id: user.id,
@@ -58,10 +74,15 @@ export async function saveCoupleAction(input: unknown): Promise<StepResult> {
   const db = await createSupabaseServerClient()
   const context = await getWeddingContextForUser(user.data.id)
 
-  const result = context
-    ? await updateCouple(db, actorFrom(user.data), context, parsed.data)
-    : await createWedding(db, actorFrom(user.data), parsed.data)
-  if (!result.ok) return result
+  if (context) {
+    const result = await updateCouple(db, actorFrom(user.data), context, parsed.data)
+    if (!result.ok) return result
+    refreshGuestPage(context)
+  } else {
+    const result = await createWedding(db, actorFrom(user.data), parsed.data)
+    if (!result.ok) return result
+    trackServerEvent("wedding_created", analyticsUserId(user.data.id))
+  }
   refresh()
   return ok({ next: stepPath(3) })
 }
@@ -75,6 +96,7 @@ export async function saveDetailsAction(input: unknown): Promise<StepResult> {
   if (!session.ok) return session
   const result = await saveDetails(await createSupabaseServerClient(), session.data, parsed.data)
   if (!result.ok) return result
+  refreshGuestPage(session.data)
   refresh()
   return ok({ next: stepPath(4) })
 }
@@ -93,6 +115,7 @@ export async function saveCustomisationAction(input: unknown): Promise<StepResul
     parsed.data
   )
   if (!result.ok) return result
+  refreshGuestPage(session.data)
   refresh()
   return ok({ next: stepPath(5) })
 }
@@ -133,7 +156,10 @@ export async function savePrivacyAction(input: unknown): Promise<ActionResult> {
   const session = await authoriseWedding()
   if (!session.ok) return session
   const result = await savePrivacy(await createSupabaseServerClient(), session.data, parsed.data)
-  if (result.ok) refresh()
+  if (result.ok) {
+    refreshGuestPage(session.data, { sitemap: true })
+    refresh()
+  }
   return result
 }
 
@@ -165,7 +191,14 @@ export async function changeSlugAction(input: unknown): Promise<ActionResult<{ s
     session.data,
     parsed.data.slug
   )
-  if (result.ok) refresh()
+  if (result.ok) {
+    expireWeddingCacheFromAction({
+      id: session.data.wedding.id,
+      slugs: [session.data.wedding.slug, result.data.slug],
+      sitemap: true,
+    })
+    refresh()
+  }
   return result
 }
 
@@ -177,7 +210,15 @@ export async function publishWeddingAction(): Promise<ActionResult> {
     actorFrom(session.data.user),
     session.data
   )
-  if (result.ok) refresh()
+  if (result.ok) {
+    refreshGuestPage(session.data, { sitemap: true })
+    const weddingId = session.data.wedding.id
+    runAfterResponse("notify wedding published", () => notifyWeddingPublished(weddingId))
+    trackServerEvent("wedding_published", analyticsUserId(session.data.user.id), {
+      wedding_id: weddingId,
+    })
+    refresh()
+  }
   return result
 }
 
@@ -185,6 +226,9 @@ export async function unpublishWeddingAction(): Promise<ActionResult> {
   const session = await authoriseWedding()
   if (!session.ok) return session
   const result = await unpublishWedding(await createSupabaseServerClient(), session.data)
-  if (result.ok) refresh()
+  if (result.ok) {
+    refreshGuestPage(session.data, { sitemap: true })
+    refresh()
+  }
   return result
 }

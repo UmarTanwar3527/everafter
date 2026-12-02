@@ -17,6 +17,8 @@ const pages = [
   "/reset-password",
   // Public wedding page route (renders the not-found state without a Supabase project).
   "/w/rahul-priya-demo",
+  "/contribute/c0000000-0000-4000-8000-000000000001",
+  "/checkout/success",
 ]
 
 for (const path of pages) {

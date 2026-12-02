@@ -1,3 +1,5 @@
+import type { Route } from "next"
+
 import type { Paise } from "@/lib/money"
 
 export type MemberRole = "owner" | "partner" | "editor"
@@ -70,6 +72,19 @@ export function canManagePublishing(role: MemberRole): boolean {
   return role === "owner" || role === "partner"
 }
 
-export function publicWeddingPath(slug: string): `/w/${string}` {
-  return `/w/${slug}`
+export function publicWeddingPath(slug: string): Route {
+  return `/w/${slug}` as Route
+}
+
+/** Guest-facing pages for one wishlist item. */
+export function dreamPath(slug: string, itemId: string): Route {
+  return `/w/${slug}/dream/${itemId}` as Route
+}
+
+export function contributePath(itemId: string): Route {
+  return `/contribute/${itemId}` as Route
+}
+
+export function reservePath(itemId: string): Route {
+  return `/reserve/${itemId}` as Route
 }

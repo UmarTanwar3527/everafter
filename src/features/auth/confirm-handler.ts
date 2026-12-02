@@ -4,6 +4,9 @@ import type { EmailOtpType } from "@supabase/supabase-js"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { DEFAULT_AFTER_SIGN_IN } from "@/config/routes"
+import { notifyWelcome } from "@/features/notifications/service"
+import { analyticsUserId, trackServerEvent } from "@/lib/analytics/server"
+import { runAfterResponse } from "@/lib/background"
 import { safeRedirectPath } from "@/lib/security/redirects"
 import { isSupabaseConfigured } from "@/lib/supabase/config"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
@@ -39,19 +42,31 @@ export async function handleAuthRedirect(request: NextRequest): Promise<NextResp
 
   const supabase = await createSupabaseServerClient()
   let failed = true
+  let userId: string | null = null
 
   if (tokenHash && type && EMAIL_OTP_TYPES.has(type)) {
-    const { error } = await supabase.auth.verifyOtp({
+    const { data, error } = await supabase.auth.verifyOtp({
       token_hash: tokenHash,
       type: type as EmailOtpType,
     })
     failed = Boolean(error)
+    userId = data.user?.id ?? null
   } else if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code)
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code)
     failed = Boolean(error)
+    userId = data.user?.id ?? null
   }
 
   if (failed) return loginWith("link_invalid")
+
+  // First confirmation (or first Google sign-in): welcome email, once per account (de-duplicated).
+  if (userId && type !== "recovery" && type !== "email_change") {
+    const id = userId
+    runAfterResponse("welcome email", () => notifyWelcome(id))
+    if (type === "signup" || type === "email") {
+      trackServerEvent("signup_completed", analyticsUserId(id))
+    }
+  }
 
   // Recovery links must land on the reset form, whatever `next` says.
   const destination = type === "recovery" ? "/reset-password" : next

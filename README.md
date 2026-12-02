@@ -57,3 +57,7 @@ Supabase (Postgres, Auth, Storage; RLS-tested) · Razorpay via a provider interf
 | [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md)                   | Coding conventions                                              |
 | [`docs/ASSET_CREDITS.md`](docs/ASSET_CREDITS.md)               | Photography sources and licensing notes                         |
 | [`docs/DEVELOPMENT_PROGRESS.md`](docs/DEVELOPMENT_PROGRESS.md) | Phase status, decisions, blockers, known issues                 |
+
+## Launching
+
+All phases (0–8) are built. Before launch, follow **[MANUAL_SETUP.md](MANUAL_SETUP.md)** (Supabase, Resend, Razorpay, Vercel, approvals). QA results: [docs/QA_REPORT.md](docs/QA_REPORT.md).

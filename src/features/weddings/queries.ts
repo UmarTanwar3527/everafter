@@ -3,15 +3,15 @@ import "server-only"
 import { cache } from "react"
 
 import {
+  mapPublicBlessing,
   mapPublicWedding,
   mapPublicWishlistItem,
+  type PublicBlessing,
   type PublicWeddingView,
 } from "@/features/weddings/public-view"
 import { mapWedding, pickPrimaryMembership, toMemberRole } from "@/features/weddings/mappers"
 import type { WeddingContext } from "@/features/weddings/types"
 import type { Paise } from "@/lib/money"
-import { isSupabaseConfigured } from "@/lib/supabase/config"
-import { createSupabasePublicClient } from "@/lib/supabase/public"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
 /**
@@ -134,25 +134,19 @@ export async function getWeddingPreview(weddingId: string): Promise<PublicWeddin
   }
 }
 
-/**
- * A published, public wedding for guests (no session). Null when missing, draft, private or suspended.
- * Memoised per request so metadata and the page share one lookup.
- */
-export const getPublicWeddingView = cache(
-  async (slug: string): Promise<PublicWeddingView | null> => {
-    if (!isSupabaseConfigured()) return null
-    const supabase = createSupabasePublicClient()
-    const wedding = await supabase.rpc("get_public_wedding", { p_slug: slug }).maybeSingle()
-    if (wedding.error) throw new QueryError("load this wedding", wedding.error.code)
-    if (!wedding.data) return null
-    const items = await supabase.rpc("get_public_wishlist", { p_wedding_id: wedding.data.id })
-    if (items.error) throw new QueryError("load this wishlist", items.error.code)
-    return {
-      wedding: mapPublicWedding(wedding.data),
-      items: (items.data ?? []).map(mapPublicWishlistItem),
-    }
-  }
-)
+/** The couple's preview of the blessings wall — exactly what guests would see. */
+export async function getBlessingsPreview(
+  weddingId: string,
+  limit = 24
+): Promise<PublicBlessing[]> {
+  const supabase = await createSupabaseServerClient()
+  const { data, error } = await supabase.rpc("get_blessings_preview", {
+    p_wedding_id: weddingId,
+    p_limit: limit,
+  })
+  if (error) throw new QueryError("load your preview", error.code)
+  return (data ?? []).map(mapPublicBlessing)
+}
 
 export type ContributionStatus =
   "pending" | "paid" | "failed" | "refunded" | "partially_refunded" | "expired"

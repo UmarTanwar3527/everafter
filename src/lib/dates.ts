@@ -42,3 +42,8 @@ export function formatDateTime(timestamp: string): string {
 export function formatShortDate(timestamp: string): string {
   return shortDate.format(new Date(timestamp))
 }
+
+/** True when the timestamp is now or in the past (server rendering; not for cached scopes). */
+export function isPast(timestamp: string): boolean {
+  return new Date(timestamp).getTime() <= Date.now()
+}

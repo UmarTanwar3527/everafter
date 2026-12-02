@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "cn"
 import {
+  BellIcon,
   GiftIcon,
   HandCoinsIcon,
   HeartIcon,
@@ -25,6 +26,7 @@ interface DashboardNavItem {
 
 export const dashboardNav: DashboardNavItem[] = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboardIcon },
+  { label: "Notifications", href: "/dashboard/notifications", icon: BellIcon },
   { label: "Wedding page", href: "/dashboard/wedding", icon: HeartIcon, nested: true },
   { label: "Wishlist", href: "/dashboard/wishlist", icon: SparklesIcon, nested: true },
   { label: "Contributions", href: "/dashboard/contributions", icon: HandCoinsIcon },
@@ -53,9 +55,29 @@ export function DashboardNavLinks({
   pathname: string | null
   onNavigate?: () => void
 }) {
+  return <NavLinkList items={dashboardNav} pathname={pathname} onNavigate={onNavigate} />
+}
+
+export interface SideNavItem {
+  label: string
+  href: Route
+  icon: LucideIcon
+  nested?: boolean
+}
+
+/** Sidebar links with `aria-current` for the active page (dashboard and admin). */
+export function NavLinkList({
+  items,
+  pathname,
+  onNavigate,
+}: {
+  items: readonly SideNavItem[]
+  pathname: string | null
+  onNavigate?: () => void
+}) {
   return (
     <ul className="grid gap-1">
-      {dashboardNav.map((item) => {
+      {items.map((item) => {
         const active = pathname !== null && isActive(pathname, item)
         const Icon = item.icon
         return (

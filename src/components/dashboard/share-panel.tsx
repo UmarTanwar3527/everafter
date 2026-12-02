@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import { CheckIcon, CopyIcon, MessageCircleIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import {
   whatsappShareUrl,
   type ShareAudience,
 } from "@/features/weddings/share"
+import { track } from "@/lib/analytics/client"
 
 /** Copy-link and WhatsApp sharing for a live wedding page (PROJECT_BRIEF §19). */
 export function SharePanel({
@@ -24,8 +25,10 @@ export function SharePanel({
 }) {
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
+  const inputId = useId()
 
   async function copy() {
+    track("wedding_link_shared", { channel: "copy_link", audience: from })
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
@@ -39,11 +42,11 @@ export function SharePanel({
 
   return (
     <div className="grid gap-3">
-      <label htmlFor="share-url" className="sr-only">
-        Your wedding page link
+      <label htmlFor={inputId} className="sr-only">
+        {from === "couple" ? "Your wedding page link" : "Link to share"}
       </label>
       <Input
-        id="share-url"
+        id={inputId}
         readOnly
         value={url}
         onFocus={(event) => event.currentTarget.select()}
@@ -59,6 +62,7 @@ export function SharePanel({
             href={whatsappShareUrl(weddingShareMessage({ coupleNames, url, from }))}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => track("wedding_link_shared", { channel: "whatsapp", audience: from })}
           >
             <MessageCircleIcon aria-hidden="true" />
             Share on WhatsApp

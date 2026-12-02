@@ -15,6 +15,7 @@ const protectedRoutes = [
   "/dashboard/gifts",
   "/dashboard/settings",
   "/dashboard/settings/privacy",
+  "/dashboard/notifications",
   "/onboarding",
   "/onboarding/couple",
   "/onboarding/details",

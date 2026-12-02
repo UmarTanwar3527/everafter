@@ -1,4 +1,6 @@
+import type { Route } from "next"
 import Image from "next/image"
+import Link from "next/link"
 import { cn } from "cn"
 import { GiftIcon } from "lucide-react"
 
@@ -28,6 +30,8 @@ export interface GiftCardProps {
   status: GiftAvailability
   isSample?: boolean
   action?: React.ReactNode
+  /** Links the title to the item's own page (guest pages). */
+  href?: Route
   className?: string
 }
 
@@ -40,6 +44,7 @@ export function GiftCard({
   status,
   isSample = false,
   action,
+  href,
   className,
 }: GiftCardProps) {
   const state = availability[status]
@@ -82,7 +87,18 @@ export function GiftCard({
             <GiftIcon className="size-3.5" aria-hidden="true" />
             Physical gift
           </p>
-          <h3 className="text-2xl leading-tight">{title}</h3>
+          <h3 className="text-2xl leading-tight">
+            {href ? (
+              <Link
+                href={href}
+                className="rounded-sm decoration-rosewood/50 underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
+              >
+                {title}
+              </Link>
+            ) : (
+              title
+            )}
+          </h3>
           {description ? (
             <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
               {description}

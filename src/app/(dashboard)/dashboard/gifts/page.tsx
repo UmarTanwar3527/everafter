@@ -5,6 +5,7 @@ import { ExternalLinkIcon, GiftIcon, PencilIcon } from "lucide-react"
 
 import { DashboardSkeleton } from "@/components/dashboard/dashboard-skeleton"
 import { EmptyState } from "@/components/dashboard/empty-state"
+import { GiftReservationControls } from "@/components/dashboard/gift-reservation-controls"
 import { PageHeader } from "@/components/dashboard/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -98,16 +99,23 @@ function GiftRow({
         </div>
       </div>
 
-      {active ? (
-        <p className="rounded-xl bg-champagne-soft px-4 py-3 text-sm">
-          <span className="font-medium">{active.guestName}</span> ({active.guestEmail}) ·{" "}
-          {reservationLabels[active.status]}
-          {active.status === "reserved"
-            ? ` · held until ${formatShortDate(active.expiresAt)}`
-            : active.purchasedAt
-              ? ` · ${formatDateTime(active.purchasedAt)}`
-              : null}
-        </p>
+      {active && (active.status === "reserved" || active.status === "purchased") ? (
+        <div className="grid gap-3 rounded-xl bg-champagne-soft px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+          <p className="min-w-0 text-sm">
+            <span className="font-medium">{active.guestName}</span> ({active.guestEmail}) ·{" "}
+            {reservationLabels[active.status]}
+            {active.status === "reserved"
+              ? ` · held until ${formatShortDate(active.expiresAt)}`
+              : active.purchasedAt
+                ? ` · ${formatDateTime(active.purchasedAt)}`
+                : null}
+          </p>
+          <GiftReservationControls
+            reservationId={active.id}
+            status={active.status}
+            guestName={active.guestName}
+          />
+        </div>
       ) : null}
 
       {reservations.length > (active ? 1 : 0) ? (

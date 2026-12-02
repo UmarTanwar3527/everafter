@@ -72,40 +72,47 @@ Couples publish a personalised wedding page with **cash dreams** (group-funded) 
 
 ### Phase 4 — Guest experience
 
-- [ ] `/w/[slug]` public page: caching with tag revalidation (a minimal uncached version shipped in Phase 3), request-time 404
-      for unpublished pages, `/w/[slug]/dream/[id]`
-- [ ] Contribution form (suggested + custom amounts, limits, anonymity, message), review step
-- [ ] Privacy settings respected everywhere; WhatsApp share + copy link
-- [ ] Dynamic metadata, OG images, `noindex` unless the couple opts in
+- [x] `/w/[slug]` cached with tag revalidation (invalidated by every couple edit, payment, reservation and admin decision)
+- [x] `/w/[slug]/dream/[id]`; Contribute / Reserve actions; blessings wall honouring every privacy setting
+- [x] Contribution form (suggested + custom amounts within live limits, anonymity, message), review step with fees
+- [x] WhatsApp share + copy link everywhere; per-wedding OG image; JSON-LD; sitemap of opted-in weddings; `noindex` otherwise
+- [x] "Report this page"; public JSON (`/api/weddings/[slug]`, `/api/wishlist/[id]`)
+- [ ] Request-time 404 for unpublished pages — _decided against (cost per view); `noindex` + not-found UI instead_
+- [ ] **Guest journey on a hosted project** — _blocked: no project_
 
 ### Phase 5 — Payments
 
-- [ ] Provider-independent interface (`src/lib/payments/`)
-- [ ] Test adapter (clearly labelled simulated transactions, never available in live mode)
-- [ ] Razorpay adapter: orders, checkout signature verification, webhook verification
-- [ ] Atomic contribution creation with overfunding guard (Postgres function, row lock)
-- [ ] Idempotent webhook processing (unique provider event IDs), auditable status history
-- [ ] Refund ledger; funding totals from verified payments only
-- [ ] Live activation checklist (`PAYMENT_FLOW.md`)
+- [x] Provider-independent interface (`src/lib/payments/`), Razorpay REST adapter, simulator (never in production)
+- [x] Atomic contribution creation with overfunding guard (row lock, live pending counted)
+- [x] Checkout signature + provider API confirmation; idempotent webhooks (unique event ids), auditable status history
+- [x] Refund ledger (admin refunds + refund webhooks); funding from verified payments only; on-demand + scheduled reconciliation
+- [x] Success / pending / failed pages driven by the database; retry and resume checkout
+- [x] Live activation checklist (`PAYMENT_FLOW.md` §7, `MANUAL_SETUP.md` §9)
+- [ ] **Razorpay test-mode run** — _blocked: no keys_ · [ ] **Route payouts to couples** — _needs approved settlement model_
 
 ### Phase 6 — Physical gifts
 
-- [ ] Atomic reservations (partial unique index + function), hashed tokens, expiry
-- [ ] Reservation page by token, cancel, mark purchased (labelled _guest-confirmed, unverified_)
-- [ ] Couple gift management; concurrency tests
+- [x] Atomic reservations (row lock + partial unique index), hashed derived tokens, 7-day expiry, extend up to 30 days
+- [x] Reservation page by token: mark purchased (guest-confirmed, unverified), release, extend; reminders before expiry
+- [x] Couple gift management (release / mark bought / extend); concurrency test with two real connections
 
 ### Phase 7 — Admin and notifications
 
-- [ ] `admin_users` role table checked server-side; admin layout + overview
-- [ ] Users / weddings (search, suspend), payments (search by provider ref, reconcile), reports
-- [ ] Resend integration, branded templates, central notification service (failures never roll back payments)
+- [x] `admin_users` roles (admin / support) checked in the database; admin layout + overview
+- [x] Users / weddings (search, review, suspend/restore), payments (search by provider ref, refunds, reconcile, reprocess
+      webhooks), contributions, gifts, reports (decisions), categories, audit log — every decision audited atomically
+- [x] Resend integration, branded templates for every brief §18 email, Supabase Auth templates, central notification
+      service with de-duplicated deliveries and retries (failures never affect payments); couple notifications page
+- [ ] **Email delivery on a real domain** — _blocked: no Resend key_
 
 ### Phase 8 — QA and production readiness
 
-- [ ] Unit, integration, E2E suites for every scenario listed in brief §22
-- [ ] Security audit (secret exposure, cross-tenant access, rate limits), responsive audit
-- [ ] SEO, performance (images, JS budget, CLS), Sentry, PostHog (privacy-safe events)
-- [ ] Deployment configuration and QA report
+- [x] Unit, component, database and E2E suites for the brief §22 scenarios that can run locally (`QA_REPORT.md`)
+- [x] Security review: CSP, secrets only server-side (bundle scan), cross-tenant tests, rate limits on guest endpoints,
+      webhook signature tampering/replay, token brute-force resistance; responsive + axe audit of new screens
+- [x] SEO, performance (no client SDKs on guest pages, cached public pages, lazy Razorpay script), Sentry, PostHog
+- [x] Deployment configuration (`vercel.json` cron, env validation), `MANUAL_SETUP.md`, QA report
+- [ ] **Hosted end-to-end run and launch checklist** — _owner: client (`MANUAL_SETUP.md`)_
 
 ## 3. Milestones
 

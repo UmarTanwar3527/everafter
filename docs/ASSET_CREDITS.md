@@ -48,3 +48,7 @@ Playfair Display, Inter and Cormorant Garamond — SIL Open Font License 1.1, se
 ## Icons
 
 Lucide — ISC License.
+
+## Fonts for generated share images
+
+`src/assets/fonts/` — Playfair Display (500, 500 italic) and Inter (500), WOFF files from Fontsource; both under the SIL Open Font License 1.1.

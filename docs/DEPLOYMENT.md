@@ -1,5 +1,7 @@
 # EverAfter — Deployment
 
+> **Update (3 December 2026):** Phases 4–8 are built and tested locally — see `DEVELOPMENT_PROGRESS.md`, `QA_REPORT.md` and, for launch steps, `../MANUAL_SETUP.md`. Sections below marked "Planned" for Phases 4–8 are now implemented as described there.
+
 > Local setup and the database workflow reflect the current code (Phase 3). The hosted-Supabase steps in §4 are the
 > intended process; they have not yet been executed because no Supabase project exists. Vercel steps (§5) are the target process.
 

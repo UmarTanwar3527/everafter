@@ -8,7 +8,7 @@ import { vi } from "vitest"
 
 export interface RecordedQuery {
   table: string
-  op: "select" | "insert" | "update" | "delete"
+  op: "select" | "insert" | "update" | "delete" | "upsert"
   payload?: unknown
   columns?: string
   options?: unknown
@@ -62,6 +62,12 @@ export function createFakeDb({
         query.op = "delete"
         return builder
       },
+      upsert(payload: unknown, options?: unknown) {
+        query.op = "upsert"
+        query.payload = payload
+        query.options = options
+        return builder
+      },
       eq(column: string, value: unknown) {
         query.filters.push(["eq", column, value])
         return builder
@@ -70,8 +76,25 @@ export function createFakeDb({
         query.filters.push(["neq", column, value])
         return builder
       },
+      in(column: string, value: unknown) {
+        query.filters.push(["in", column, value])
+        return builder
+      },
+      lt(column: string, value: unknown) {
+        query.filters.push(["lt", column, value])
+        return builder
+      },
+      gt(column: string, value: unknown) {
+        query.filters.push(["gt", column, value])
+        return builder
+      },
+      not(column: string, operator: string, value: unknown) {
+        query.filters.push(["not", column, [operator, value]])
+        return builder
+      },
       order: () => builder,
       limit: () => builder,
+      range: () => builder,
       single: run,
       maybeSingle: run,
       then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>

@@ -1,4 +1,6 @@
+import type { Route } from "next"
 import Image from "next/image"
+import Link from "next/link"
 import { cn } from "cn"
 import { SparklesIcon } from "lucide-react"
 
@@ -23,6 +25,8 @@ export interface DreamCardProps {
   isSample?: boolean
   /** Call to action, e.g. a "Contribute" link. Omitted for previews. */
   action?: React.ReactNode
+  /** Links the title to the item's own page (guest pages). */
+  href?: Route
   className?: string
 }
 
@@ -38,6 +42,7 @@ export function DreamCard({
   showAmounts,
   isSample = false,
   action,
+  href,
   className,
 }: DreamCardProps) {
   const isFullyFunded =
@@ -86,7 +91,18 @@ export function DreamCard({
           <p className="text-xs font-semibold tracking-[0.18em] text-muted-foreground uppercase">
             Cash dream
           </p>
-          <h3 className="text-2xl leading-tight">{title}</h3>
+          <h3 className="text-2xl leading-tight">
+            {href ? (
+              <Link
+                href={href}
+                className="rounded-sm decoration-rosewood/50 underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
+              >
+                {title}
+              </Link>
+            ) : (
+              title
+            )}
+          </h3>
           {description ? (
             <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
               {description}
