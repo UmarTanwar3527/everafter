@@ -1,0 +1,92 @@
+import Image from "next/image"
+import { cn } from "cn"
+import { GiftIcon } from "lucide-react"
+
+import { Badge } from "@/components/ui/badge"
+import type { SiteImage } from "@/config/images"
+import { formatINR, type Paise } from "@/lib/money"
+
+export type GiftAvailability = "available" | "reserved" | "purchased"
+
+const availability: Record<
+  GiftAvailability,
+  { label: string; variant: "success" | "default" | "soft" }
+> = {
+  available: { label: "Available", variant: "success" },
+  reserved: { label: "Reserved by a guest", variant: "default" },
+  purchased: { label: "Purchased", variant: "soft" },
+}
+
+export interface GiftCardProps {
+  title: string
+  category: string
+  description: string
+  image: SiteImage | { src: string; alt: string }
+  price: Paise
+  status: GiftAvailability
+  isSample?: boolean
+  action?: React.ReactNode
+  className?: string
+}
+
+export function GiftCard({
+  title,
+  category,
+  description,
+  image,
+  price,
+  status,
+  isSample = false,
+  action,
+  className,
+}: GiftCardProps) {
+  const state = availability[status]
+
+  return (
+    <article
+      className={cn(
+        "group/gift flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-soft transition-shadow duration-300 hover:shadow-lift",
+        className
+      )}
+    >
+      <div className="relative aspect-[4/3] overflow-hidden bg-champagne-soft">
+        <Image
+          src={image.src}
+          alt={image.alt}
+          fill
+          sizes="(min-width: 1280px) 400px, (min-width: 768px) 45vw, 100vw"
+          className="object-cover transition-transform duration-700 ease-elegant group-hover/gift:scale-[1.03]"
+          placeholder={typeof image.src === "string" ? "empty" : "blur"}
+        />
+        <div className="absolute inset-x-4 top-4 flex flex-wrap items-center justify-between gap-2">
+          <Badge variant="soft" className="bg-warm-white/90 backdrop-blur-sm">
+            {category}
+          </Badge>
+          {isSample ? <Badge variant="sample">Sample</Badge> : null}
+        </div>
+      </div>
+
+      <div className="flex flex-1 flex-col gap-4 p-6">
+        <div className="grid gap-2">
+          <p className="flex items-center gap-1.5 text-xs font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+            <GiftIcon className="size-3.5" aria-hidden="true" />
+            Physical gift
+          </p>
+          <h3 className="text-2xl leading-tight">{title}</h3>
+          <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+            {description}
+          </p>
+        </div>
+
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-3">
+          <p className="text-lg font-semibold text-foreground">{formatINR(price)}</p>
+          <Badge variant={state.variant}>{state.label}</Badge>
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Bought from the retailer&rsquo;s website — not paid through EverAfter.
+        </p>
+        {action ? <div className="pt-1">{action}</div> : null}
+      </div>
+    </article>
+  )
+}

@@ -1,0 +1,10 @@
+.next
+node_modules
+package-lock.json
+public
+coverage
+playwright-report
+test-results
+PROJECT_BRIEF.md
+AGENTS.md
+next-env.d.ts

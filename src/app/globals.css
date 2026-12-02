@@ -1,0 +1,239 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Light theme only for the MVP. The variant is kept so shadcn's `dark:` classes still compile. */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * EverAfter design tokens
+ * -----------------------------------------------------------------------------
+ * Brand palette (PROJECT_BRIEF §5) plus two functional shades added for WCAG AA text contrast:
+ *   rosewood       #9B6B62  brand accent: decorative, progress, large display text (4.1:1 on ivory)
+ *   rosewood-deep  #8A5A52  buttons/links/small text (5.6:1 with warm-white text)
+ *   muted-brown    #8B7A70  brand neutral: decorative, large text only (3.75:1 on ivory)
+ *   muted-ink      #6F6058  secondary body text (5.5:1 on ivory)
+ * See docs/DESIGN_SYSTEM.md for the full contrast table.
+ */
+:root {
+  /* Brand palette */
+  --ivory: #f8f4ef;
+  --warm-white: #fffcf8;
+  --champagne: #e8d9c9;
+  --champagne-soft: #f1e8de;
+  --rosewood: #9b6b62;
+  --rosewood-deep: #8a5a52;
+  --rosewood-deeper: #7a4e47;
+  --espresso: #40332f;
+  --espresso-deep: #2a211e;
+  --muted-brown: #8b7a70;
+  --muted-ink: #6f6058;
+  --sage: #8a9a82;
+  --sage-deep: #5a6b53;
+  --sage-soft: #e6ebe2;
+  --line: #e9e0d7;
+  --line-strong: #998879;
+  --placeholder: #7d6d64;
+  --brick: #a1453b;
+
+  /* Semantic tokens (shadcn contract) */
+  --background: var(--ivory);
+  --foreground: var(--espresso);
+  --card: var(--warm-white);
+  --card-foreground: var(--espresso);
+  --popover: var(--warm-white);
+  --popover-foreground: var(--espresso);
+  --primary: var(--rosewood-deep);
+  --primary-hover: var(--rosewood-deeper);
+  --primary-foreground: var(--warm-white);
+  --secondary: var(--champagne);
+  --secondary-foreground: var(--espresso);
+  --muted: var(--champagne-soft);
+  --muted-foreground: var(--muted-ink);
+  --accent: var(--champagne-soft);
+  --accent-foreground: var(--espresso);
+  --success: var(--sage-deep);
+  --success-soft: var(--sage-soft);
+  --destructive: var(--brick);
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring: var(--rosewood);
+
+  --chart-1: var(--rosewood);
+  --chart-2: var(--sage);
+  --chart-3: var(--champagne);
+  --chart-4: var(--muted-brown);
+  --chart-5: var(--espresso);
+
+  --sidebar: var(--warm-white);
+  --sidebar-foreground: var(--espresso);
+  --sidebar-primary: var(--rosewood-deep);
+  --sidebar-primary-foreground: var(--warm-white);
+  --sidebar-accent: var(--champagne-soft);
+  --sidebar-accent-foreground: var(--espresso);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--rosewood);
+
+  --radius: 0.75rem;
+
+  --elevation-soft: 0 1px 2px rgb(64 51 47 / 0.04), 0 8px 24px -12px rgb(64 51 47 / 0.12);
+  --elevation-lift: 0 2px 4px rgb(64 51 47 / 0.05), 0 24px 48px -24px rgb(64 51 47 / 0.25);
+}
+
+@theme inline {
+  /* Typography — font variables are set by next/font in the root layout */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-playfair), "Times New Roman", serif;
+  --font-serif: var(--font-playfair), "Times New Roman", serif;
+  --font-editorial: var(--font-cormorant), "Times New Roman", serif;
+
+  /* Brand colours as utilities (bg-ivory, text-rosewood, …) */
+  --color-ivory: var(--ivory);
+  --color-warm-white: var(--warm-white);
+  --color-champagne: var(--champagne);
+  --color-champagne-soft: var(--champagne-soft);
+  --color-rosewood: var(--rosewood);
+  --color-rosewood-deep: var(--rosewood-deep);
+  --color-espresso: var(--espresso);
+  --color-espresso-deep: var(--espresso-deep);
+  --color-muted-brown: var(--muted-brown);
+  --color-sage: var(--sage);
+  --color-sage-deep: var(--sage-deep);
+  --color-sage-soft: var(--sage-soft);
+  --color-placeholder: var(--placeholder);
+
+  /* Semantic colours */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Radius scale */
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-3xl: calc(var(--radius) * 2.5);
+  --radius-4xl: calc(var(--radius) * 3);
+
+  /* Elevation */
+  --shadow-soft: var(--elevation-soft);
+  --shadow-lift: var(--elevation-lift);
+
+  /* Motion */
+  --ease-elegant: cubic-bezier(0.22, 1, 0.36, 1);
+
+  @keyframes reveal-up {
+    from {
+      opacity: 0;
+      transform: translateY(1.5rem);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/*
+ * Scroll reveal with zero JavaScript (CSS scroll-driven animations).
+ * Progressive enhancement: content is fully visible in browsers without support
+ * and for users who prefer reduced motion.
+ */
+@utility reveal {
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      animation: reveal-up linear both;
+      animation-timeline: view();
+      animation-range: entry 5% cover 30%;
+    }
+  }
+}
+
+/* Editorial eyebrow label used above section headings. Colour is set by the caller (text-primary / text-champagne). */
+@utility eyebrow {
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply scroll-smooth font-sans;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "kern", "liga";
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-heading tracking-tight text-balance text-foreground;
+  }
+
+  p {
+    @apply text-pretty;
+  }
+
+  ::selection {
+    background-color: var(--champagne);
+    color: var(--espresso);
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}

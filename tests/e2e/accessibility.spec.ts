@@ -1,0 +1,33 @@
+import AxeBuilder from "@axe-core/playwright"
+import { expect, test } from "@playwright/test"
+
+const pages = [
+  "/",
+  "/how-it-works",
+  "/inspiration",
+  "/about",
+  "/faq",
+  "/contact",
+  "/privacy",
+  "/terms",
+  "/login",
+  "/register",
+  "/forgot-password",
+]
+
+for (const path of pages) {
+  test(`${path} has no WCAG 2.1 A/AA violations`, async ({ page }) => {
+    await page.goto(path)
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze()
+    const summary = results.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      targets: v.nodes
+        .slice(0, 5)
+        .map((n) => `${n.target.join(" ")} :: ${n.failureSummary?.split("\n")[1]?.trim() ?? ""}`),
+    }))
+    expect(summary).toEqual([])
+  })
+}
