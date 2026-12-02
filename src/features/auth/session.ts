@@ -60,7 +60,10 @@ export const getCurrentProfile = cache(async (): Promise<SessionProfile | null> 
 /** Requires an active, signed-in user; otherwise redirects to sign in and returns afterwards. */
 export async function requireUser(returnTo: string = "/"): Promise<SessionProfile> {
   const profile = await getCurrentProfile()
-  if (!profile || profile.status !== "active") {
+  if (profile?.status === "suspended") {
+    redirect("/login?error=account_suspended")
+  }
+  if (!profile) {
     redirect(`/login?next=${encodeURIComponent(returnTo)}` as Route)
   }
   return profile

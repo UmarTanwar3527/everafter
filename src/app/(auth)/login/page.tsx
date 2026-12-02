@@ -3,8 +3,10 @@ import Link from "next/link"
 import { Suspense } from "react"
 
 import { AuthHeading } from "@/components/auth/auth-heading"
+import { GoogleSignInButton } from "@/components/auth/google-sign-in-button"
 import { AuthLinkError } from "@/components/auth/auth-link-error"
 import { LoginForm } from "@/components/auth/login-form"
+import { publicEnv } from "@/config/public-env"
 
 export const metadata: Metadata = {
   title: "Sign in",
@@ -22,6 +24,7 @@ export default function LoginPage() {
       <Suspense fallback={null}>
         <AuthLinkError />
       </Suspense>
+      {publicEnv.googleAuthEnabled ? <GoogleSignInButton /> : null}
       <LoginForm />
       <p className="mt-8 text-center text-sm text-muted-foreground">
         New to EverAfter?{" "}

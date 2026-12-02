@@ -2,7 +2,9 @@ import type { Metadata } from "next"
 import Link from "next/link"
 
 import { AuthHeading } from "@/components/auth/auth-heading"
+import { GoogleSignInButton } from "@/components/auth/google-sign-in-button"
 import { RegisterForm } from "@/components/auth/register-form"
+import { publicEnv } from "@/config/public-env"
 
 export const metadata: Metadata = {
   title: "Create your wishlist",
@@ -16,6 +18,7 @@ export default function RegisterPage() {
         title="Create your wishlist"
         description="Start with your account. Next, you'll add your wedding details and your first dream."
       />
+      {publicEnv.googleAuthEnabled ? <GoogleSignInButton /> : null}
       <RegisterForm />
       <p className="mt-8 text-center text-sm text-muted-foreground">
         Already have an account?{" "}

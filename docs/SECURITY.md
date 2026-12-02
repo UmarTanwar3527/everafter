@@ -1,8 +1,8 @@
 # EverAfter — Security
 
-> Status: **Phase 2.** Secrets, headers, config validation, authentication wiring, the Data Access Layer, RLS and
-> storage policies are built and tested (RLS against PostgreSQL with a Supabase shim — not yet against a hosted project).
-> Payment and reservation controls are designed here and arrive in Phases 5–6.
+> Status: **Phase 3.** Secrets, headers, config validation, authentication, the Data Access Layer, RLS, storage policies and
+> the couple's dashboard controls (§7) are built and tested (RLS against PostgreSQL with a Supabase shim — not yet against a
+> hosted project). Guest, payment and reservation controls are designed here and arrive in Phases 4–6.
 
 ## 1. Principles
 
@@ -35,7 +35,7 @@ are known — adding it earlier would need repeated loosening.
 
 | Control                | Implementation                                                                                                                                                                                               |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Provider               | Supabase Auth (email + password). Google OAuth: callback route exists (`/auth/callback`); enabling it is a Phase 3 configuration step                                                                        |
+| Provider               | Supabase Auth (email + password). Google OAuth built (`googleSignInAction` → PKCE → `/auth/callback`) and shown only when `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`                                             |
 | Password policy        | App: 8–72 chars with a letter and a digit (Zod, client + server). Supabase: `minimum_password_length = 8`, `password_requirements = letters_digits`; enable leaked-password protection on the hosted project |
 | Email verification     | `enable_confirmations = true`; links complete at `/auth/confirm` (token-hash or PKCE code)                                                                                                                   |
 | Sessions               | HTTP-only cookies managed by `@supabase/ssr`; refreshed in `src/proxy.ts` with `getClaims()`; no-cache headers applied whenever auth cookies are set                                                         |
@@ -47,11 +47,11 @@ are known — adding it earlier would need repeated loosening.
 
 ## 5. Authorisation — _Built (Phase 2)_
 
-| Layer                | What it does                                                                                                                                                                                        | Where                                        |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| 1. `proxy.ts`        | Optimistic: signed-out visitors to `/dashboard/*` or `/admin/*` are redirected to `/login?next=…`                                                                                                   | `src/proxy.ts`                               |
-| 2. Data Access Layer | Authoritative: `getCurrentUser()` (verified with the Auth server), `requireUser()`, `requireAdmin()` (non-admins get 404). Every protected page, Server Action and Route Handler calls one of these | `src/features/auth/session.ts`               |
-| 3. Postgres RLS      | Final word on data access, even if layers 1–2 have a bug                                                                                                                                            | `supabase/migrations/20261202120600_rls.sql` |
+| Layer                | What it does                                                                                                                                                                                                                                                                                                                                    | Where                                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 1. `proxy.ts`        | Optimistic: signed-out visitors to `/dashboard/*`, `/onboarding/*` or `/admin/*` are redirected to `/login?next=…`; signed-in visitors to a bare `/login`/`/register` go to `/dashboard` (never when `?next`/`?error` is present, which prevents redirect loops for suspended or rejected sessions)                                             | `src/proxy.ts`                                                    |
+| 2. Data Access Layer | Authoritative: `getCurrentUser()` (verified with the Auth server), `requireUser()` (suspended → explicit message), `requireAdmin()` (non-admins get 404), `requireWedding()`, `requireOnboardingStep()`, and `authoriseUser()`/`authoriseWedding()` for Server Actions. The wedding is always derived from the session, never from client input | `src/features/auth/session.ts`, `src/features/weddings/access.ts` |
+| 3. Postgres RLS      | Final word on data access, even if layers 1–2 have a bug                                                                                                                                                                                                                                                                                        | `supabase/migrations/20261202120600_rls.sql`                      |
 
 | Actor         | How identified                                                      | Can                                                                                                                                                                                                                        |
 | ------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -85,7 +85,27 @@ financial rows and audit-log tampering. A deliberate policy break (contributions
 **Storage:** `wedding-media` writes and listings are restricted to `weddings/<wedding_id>/` for that wedding's members and
 `users/<user_id>/` for that user (`private.can_manage_media`).
 
-## 7. Guest-facing flows — _Planned_
+## 7. Couple dashboard — _Built (Phase 3)_
+
+| Threat                                     | Control                                                                                                                                                                                        |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Acting on another couple's wedding (IDOR)  | Actions never accept a wedding id; item ids are always combined with the caller's wedding id; RLS returns nothing for other weddings, which surfaces as "not found" (no existence leak)        |
+| Forged input                               | Every Server Action re-parses with the same Zod schema as the form; amounts are recomputed in paise on the server; suggested amounts checked against the wedding's limits                      |
+| Editors publishing or changing the address | Service check + the existing `weddings_guard_publishing` trigger                                                                                                                               |
+| Publishing empty or suspended pages        | Server-side preconditions (confirmed email, not suspended, ≥ 1 active visible item)                                                                                                            |
+| Deleting financial history                 | Items with contributions/reservations can only be archived (UI hides Delete; the database trigger makes it safe under races; the service falls back to archiving)                              |
+| Malicious uploads                          | File signature check (JPEG/PNG/WebP/AVIF; SVG/HTML/GIF rejected whatever the declared type), 4 MiB cap, random object names, content type set from the detected format, bucket MIME allow-list |
+| Attaching someone else's files             | A submitted image path is accepted only if unchanged, cleared, or inside the caller's own `weddings/<id>/` or `users/<id>/` folder; clean-up only ever deletes from those folders              |
+| Location leaks in photos                   | Photos are re-encoded in the browser before upload, which drops EXIF metadata such as GPS coordinates                                                                                          |
+| Tracking pixels on public pages            | Only our storage bucket and bundled `/images/…` are rendered; arbitrary external image URLs are ignored; `next/image` remote patterns allow only the `wedding-media` bucket                    |
+| Preview showing more than guests see       | The preview uses the same database functions as the public page                                                                                                                                |
+| Abuse of uploads / slug checks             | `check_rate_limit` via the secret key: 40 uploads/hour, 60 slug checks/minute per user (fail-open when unconfigured — logged)                                                                  |
+| Error leakage                              | `dbFailure()` maps database errors to fixed messages and logs only the error code                                                                                                              |
+
+**Anonymous contributions (decision to confirm with product):** "anonymous" hides the guest's name from other guests; the couple
+still sees it in the dashboard, labelled "Anonymous to other guests". Guest-facing copy in Phase 4 must say so.
+
+## 8. Guest-facing flows — _Planned_
 
 | Threat                    | Control                                                                                                   |
 | ------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -97,16 +117,15 @@ financial rows and audit-log tampering. A deliberate policy break (contributions
 | Double reservation        | Partial unique index on active reservations                                                               |
 | Spam / abuse              | Per-IP + per-item rate limits on contributions, reservations and reports; honeypot field on public forms  |
 | XSS via couple/guest text | React escaping; no `dangerouslySetInnerHTML` for user content; length limits                              |
-| Malicious uploads         | MIME + magic-byte check, size cap, random keys, images re-encoded by `next/image` on delivery             |
 | Open redirects            | Post-login `next` parameter must be a relative path on an allow-list                                      |
 
-## 8. Payments and PCI — _Planned_
+## 9. Payments and PCI — _Planned_
 
 Card/UPI data is entered only in Razorpay Checkout; EverAfter never sees or stores it, which keeps PCI DSS scope minimal
 (merchant obligations still apply and must be confirmed with Razorpay). Webhook signatures are verified with HMAC-SHA256 over
 the raw body using `RAZORPAY_WEBHOOK_SECRET`, compared in constant time. See [`PAYMENT_FLOW.md`](./PAYMENT_FLOW.md).
 
-## 9. Privacy and regulatory considerations
+## 10. Privacy and regulatory considerations
 
 These need review by qualified legal/compliance advisers before launch — the notes below are engineering flags, not legal advice.
 
@@ -119,10 +138,13 @@ These need review by qualified legal/compliance advisers before launch — the n
 - **Analytics:** PostHog events carry no emails, names, messages or payment identifiers.
 - **Retention:** financial records retained as required by law; guest messages and emails deletable on request where law allows.
 
-## 10. Security testing checklist (Phase 8)
+## 11. Security testing checklist (Phase 8)
 
 - [x] Cross-user and cross-wedding access attempts at the database level (direct queries as each role) — `tests/db`
-- [ ] Cross-user attempts through UI, Server Actions and Route Handlers (Phase 3+ as those surfaces ship)
+- [x] Cross-wedding attempts through Server Actions: wedding derived from the session, item ids scoped to it, malformed ids and
+      invalid input rejected before any lookup — unit tests with a recording client (`tests/unit/features/*`)
+- [ ] Cross-user attempts through the UI on a hosted project (blocked: no project yet)
+- [x] Upload validation (disguised files, foreign folders, external URLs) — `tests/unit/features/media-service.test.ts`
 - [x] RLS tests for every table and role (anon, authenticated, member, editor, admin, service role) — on PostgreSQL + shim
 - [ ] Re-run the RLS suite against a hosted Supabase project (blocked: no project yet)
 - [ ] Admin routes with a non-admin session

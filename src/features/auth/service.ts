@@ -3,6 +3,7 @@ import "server-only"
 import type { SupabaseClient } from "@supabase/supabase-js"
 
 import { publicEnv } from "@/config/public-env"
+import { DEFAULT_AFTER_SIGN_IN } from "@/config/routes"
 import { fail, ok, type ActionResult } from "@/lib/action-result"
 import { isSupabaseConfigured } from "@/lib/supabase/config"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
@@ -24,6 +25,8 @@ export interface AuthService {
   resendVerification(input: { email: string }): Promise<ActionResult>
   updatePassword(input: { password: string }): Promise<ActionResult>
   signOut(): Promise<ActionResult>
+  /** Starts Google sign-in; returns the provider URL to send the browser to. */
+  startGoogleSignIn(input: { next: string }): Promise<ActionResult<{ url: string }>>
 }
 
 export const ACCOUNTS_NOT_OPEN =
@@ -36,11 +39,18 @@ const unavailableAuthService: AuthService = {
   resendVerification: async () => fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN),
   updatePassword: async () => fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN),
   signOut: async () => ok(undefined),
+  startGoogleSignIn: async () => fail("SERVICE_UNAVAILABLE", ACCOUNTS_NOT_OPEN),
 }
 
 type AuthClient = Pick<
   SupabaseClient["auth"],
-  "signUp" | "signInWithPassword" | "resetPasswordForEmail" | "resend" | "updateUser" | "signOut"
+  | "signUp"
+  | "signInWithPassword"
+  | "resetPasswordForEmail"
+  | "resend"
+  | "updateUser"
+  | "signOut"
+  | "signInWithOAuth"
 >
 
 interface AuthErrorLike {
@@ -116,7 +126,7 @@ export function createSupabaseAuthService(
         password,
         options: {
           data: { full_name: fullName },
-          emailRedirectTo: link("/auth/confirm?next=/"),
+          emailRedirectTo: link(`/auth/confirm?next=${DEFAULT_AFTER_SIGN_IN}`),
         },
       })
       // An existing email must look like success (no account enumeration); Supabase also obfuscates this.
@@ -154,7 +164,7 @@ export function createSupabaseAuthService(
       const { error } = await auth.resend({
         type: "signup",
         email,
-        options: { emailRedirectTo: link("/auth/confirm?next=/") },
+        options: { emailRedirectTo: link(`/auth/confirm?next=${DEFAULT_AFTER_SIGN_IN}`) },
       })
       if (
         error?.code === "over_email_send_rate_limit" ||
@@ -177,6 +187,21 @@ export function createSupabaseAuthService(
       const auth = await getAuth()
       const { error } = await auth.signOut()
       return error ? mapAuthError(error, "signOut") : ok(undefined)
+    },
+
+    async startGoogleSignIn({ next }) {
+      const auth = await getAuth()
+      // The PKCE verifier is stored in a cookie by the server client; /auth/callback completes the exchange.
+      const { data, error } = await auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: link(`/auth/callback?next=${encodeURIComponent(next)}`),
+          skipBrowserRedirect: true,
+        },
+      })
+      if (error) return mapAuthError(error, "startGoogleSignIn")
+      if (!data.url?.startsWith("https://")) return fail("INTERNAL_ERROR", GENERIC_FAILURE)
+      return ok({ url: data.url })
     },
   }
 }

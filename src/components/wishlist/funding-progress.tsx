@@ -3,8 +3,13 @@ import { cn } from "cn"
 import { formatINR, summariseFunding, type Paise } from "@/lib/money"
 
 interface FundingProgressProps {
-  /** Verified total (paid minus refunds) in paise. */
-  raised: Paise
+  /**
+   * Verified total (paid minus refunds) in paise. Null when the couple keeps amounts private: the
+   * meter then shows `percent` only and never rupee totals.
+   */
+  raised: Paise | null
+  /** Percentage funded (0–100), used when `raised` is null. */
+  percent?: number
   target: Paise
   /** Omit to hide the contributor count (privacy settings). */
   contributors?: number
@@ -17,13 +22,25 @@ interface FundingProgressProps {
 /** Server-rendered funding meter — no client JavaScript needed. */
 export function FundingProgress({
   raised,
+  percent,
   target,
   contributors,
-  showAmounts = true,
+  showAmounts: showAmountsProp = true,
   tone = "default",
   className,
 }: FundingProgressProps) {
-  const summary = summariseFunding(target, raised)
+  const known = raised !== null
+  const showAmounts = showAmountsProp && known
+  const summary = known
+    ? summariseFunding(target, raised)
+    : {
+        target,
+        raised: 0,
+        remaining: 0,
+        percent: Math.min(100, Math.max(0, Math.floor(percent ?? 0))),
+        isFullyFunded: (percent ?? 0) >= 100,
+        overfunded: 0,
+      }
   const light = tone === "light"
 
   return (

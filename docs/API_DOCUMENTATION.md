@@ -1,7 +1,7 @@
 # EverAfter — API Documentation
 
-> **Status:** Authentication (§1a–1b) and the database read API (§1c) are implemented (Phase 2). Everything from §2 onwards is
-> design, marked with its target phase, and will be updated with final request/response examples when implemented.
+> **Status:** Authentication (§1a–1b), the database API (§1c) and the couple's Server Actions (§2–3) are implemented
+> (Phases 2–3). §4 onwards is design, marked with its target phase, and will be updated when implemented.
 
 ## 1. Conventions
 
@@ -45,6 +45,11 @@ otherwise every call returns `SERVICE_UNAVAILABLE` ("Accounts aren't open yet…
 | `resendVerificationAction` | `{ email }`                                              | `ok` — always, unless rate-limited                                   | `RATE_LIMITED`                                                                           |
 | `resetPasswordAction`      | `{ password, confirmPassword }` (needs recovery session) | `ok`                                                                 | `UNAUTHENTICATED` (link expired), `VALIDATION_ERROR` (weak/reused password)              |
 | `signOutAction`            | —                                                        | redirects to `/`                                                     | —                                                                                        |
+| `googleSignInAction`       | `next?`                                                  | `{ url }` — the Google consent URL for the browser to follow         | `SERVICE_UNAVAILABLE` unless `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`                      |
+
+`loginAction` now continues to `/dashboard` by default (the dashboard sends couples without a wedding to onboarding).
+Account actions (`src/features/account/actions.ts`): `updateProfileAction({ fullName })`, `sendPasswordResetAction()` (emails
+the signed-in user's own address).
 
 ## 1b. Authentication routes — built (Phase 2)
 
@@ -60,44 +65,76 @@ Both redirect to the sanitised `next` path on success, or to `/login?error=link_
 
 Called with `supabase.rpc(name, args)`; definitions in `supabase/migrations/20261202120700_public_api.sql` and `…0100_weddings.sql`.
 
-| Function                                                 | Caller               | Returns                                                                                                                                                          |
-| -------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_public_wedding({ p_slug })`                         | anon / authenticated | 0–1 rows of public-safe wedding fields (`wedding_date`, `venue`, `city` null unless shown)                                                                       |
-| `get_public_wishlist({ p_wedding_id })`                  | anon / authenticated | Public items with `raised_amount` (null when amounts are private), `funded_percent`, `contributor_count` (null when names are private), `availability` for gifts |
-| `is_slug_available({ p_slug })`                          | authenticated        | `boolean`                                                                                                                                                        |
-| `check_rate_limit({ p_key, p_limit, p_window_seconds })` | service role only    | `boolean` (true = allowed)                                                                                                                                       |
+| Function                                                         | Caller               | Returns                                                                                                                                                          |
+| ---------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_public_wedding({ p_slug })`                                 | anon / authenticated | 0–1 rows of public-safe wedding fields (`wedding_date`, `venue`, `city` null unless shown)                                                                       |
+| `get_public_wishlist({ p_wedding_id })`                          | anon / authenticated | Public items with `raised_amount` (null when amounts are private), `funded_percent`, `contributor_count` (null when names are private), `availability` for gifts |
+| `is_slug_available({ p_slug })`                                  | authenticated        | `boolean`                                                                                                                                                        |
+| `first_available_slug({ p_candidates })`                         | authenticated        | First available slug of ≤ 20 candidates, or `null`                                                                                                               |
+| `get_wedding_preview` / `get_wishlist_preview({ p_wedding_id })` | members              | Same shape as the public functions, for any status — the couple's preview                                                                                        |
+| `get_dashboard_wishlist({ p_wedding_id })`                       | members              | All items with `raised_amount`, `contributor_count`, `availability`, `has_history`                                                                               |
+| `get_wedding_stats({ p_wedding_id })`                            | members              | One row of overview figures (see `DATABASE_SCHEMA.md` §5)                                                                                                        |
+| `get_wedding_activity({ p_wedding_id, p_limit })`                | members              | Recent verified contributions and active reservations                                                                                                            |
+| `reorder_wishlist_items({ p_wedding_id, p_item_ids })`           | members              | Number of items reordered; errors `P0002` (stale/foreign ids) or `22023` (duplicates)                                                                            |
+| `check_rate_limit({ p_key, p_limit, p_window_seconds })`         | service role only    | `boolean` (true = allowed)                                                                                                                                       |
 
-## 2. Weddings — Phase 3/4
+## 2. Weddings — built (Phase 3)
 
-| Method | Path                         | Transport                           | Auth                          | Purpose                                                     |
-| ------ | ---------------------------- | ----------------------------------- | ----------------------------- | ----------------------------------------------------------- |
-| GET    | `/api/weddings/[slug]`       | Route Handler                       | Public                        | Public-safe wedding + wishlist (same data as `/w/[slug]`)   |
-| POST   | `/api/weddings`              | Server Action `createWedding`       | User                          | Create draft wedding (owner membership in same transaction) |
-| PATCH  | `/api/weddings/[id]`         | Server Action `updateWedding`       | Member (owner/partner/editor) | Update details, images, privacy                             |
-| POST   | `/api/weddings/[id]/publish` | Server Action `setWeddingPublished` | Owner/partner                 | Publish/unpublish; requires verified email, slug, ≥ 1 item  |
+Server Actions in `src/features/weddings/actions.ts`. Every action re-validates with the shared Zod schema
+(`src/features/weddings/schemas.ts`), authorises with `authoriseUser()`/`authoriseWedding()` (the wedding is always derived from
+the session, never taken from the client), applies the rules in `service.ts`, and calls `refresh()` on success.
+Onboarding actions return `{ next }`, the path of the following step.
 
-`createWedding` request:
+| Action                     | Input                                                               | Success                                                                                           | Notable failures                                                                                    |
+| -------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `saveCoupleAction`         | `{ partnerOneName, partnerTwoName, profileImage }`                  | `{ next: "/onboarding/details" }` — creates the draft wedding (slug from the names) or updates it | `VALIDATION_ERROR` (incl. a photo path the user doesn't own), `CONFLICT` (no address after retries) |
+| `saveDetailsAction`        | `{ weddingDate: "YYYY-MM-DD" \| "", city, venue, story }`           | `{ next }`                                                                                        | `VALIDATION_ERROR`, `NOT_FOUND` (no wedding)                                                        |
+| `saveCustomisationAction`  | `{ title, welcomeMessage, coverImage }`                             | `{ next }`                                                                                        | `VALIDATION_ERROR`                                                                                  |
+| `continueOnboardingAction` | `5 \| 6`                                                            | `{ next }`                                                                                        | `CONFLICT` (step 5 with no items)                                                                   |
+| `savePrivacyAction`        | 8 booleans + `{ minContribution, maxContribution }` in whole rupees | `ok`                                                                                              | `VALIDATION_ERROR` (outside ₹101–₹5,00,000, max < min)                                              |
+| `checkSlugAction`          | `slug`                                                              | `{ status: "current" \| "available" \| "taken" \| "invalid" }`                                    | `RATE_LIMITED` (60/min per user)                                                                    |
+| `changeSlugAction`         | `{ slug }`                                                          | `{ slug }`                                                                                        | `FORBIDDEN` (editors), `CONFLICT` (`fields.slug`)                                                   |
+| `publishWeddingAction`     | —                                                                   | `ok`                                                                                              | `FORBIDDEN` (editor, unconfirmed email, suspended page), `CONFLICT` (no active visible item)        |
+| `unpublishWeddingAction`   | —                                                                   | `ok` (page back to draft)                                                                         | `FORBIDDEN` (editors)                                                                               |
+
+Photos: `uploadImageAction(formData{ file })` in `src/features/media/actions.ts` → `{ path, url }`. JPEG/PNG/WebP/AVIF by file
+signature, ≤ 4 MiB, 40 uploads/hour per user. Stored under `weddings/<id>/` (or `users/<id>/` before the wedding exists).
+
+Public page: `GET /w/[slug]` renders the published page via `get_public_wedding` / `get_public_wishlist` (anonymous client).
+The JSON endpoint `GET /api/weddings/[slug]` remains planned for Phase 4.
+
+## 3. Wishlist — built (Phase 3)
+
+Server Actions in `src/features/wishlist/actions.ts`; schemas in `src/features/wishlist/schemas.ts`.
+
+| Action                        | Input                                                           | Success                                                                            | Notable failures                                                                                                   |
+| ----------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `saveWishlistItemAction`      | Item (discriminated on `itemType`) + `{ itemId?, onboarding? }` | `{ itemId }`                                                                       | `VALIDATION_ERROR` (amounts, https link, photo path, suggestions outside limits), `NOT_FOUND`, type change refused |
+| `setWishlistItemStatusAction` | `id, "active" \| "inactive" \| "completed" \| "archived"`       | `ok`                                                                               | `NOT_FOUND`                                                                                                        |
+| `removeWishlistItemAction`    | `id`                                                            | `{ outcome: "deleted" \| "archived" }` — archives when money or reservations exist | `NOT_FOUND`                                                                                                        |
+| `reorderWishlistAction`       | `id[]` in display order (1–500)                                 | `ok`                                                                               | `CONFLICT` (list changed meanwhile)                                                                                |
+
+Item request (cash dream):
 
 ```json
 {
-  "partnerOneName": "Rahul",
-  "partnerTwoName": "Priya",
-  "weddingDate": "2027-02-20",
-  "city": "Jaipur",
-  "venue": "…",
-  "story": "…",
-  "slug": "rahul-priya"
+  "itemType": "cash",
+  "title": "Singapore Honeymoon",
+  "description": "",
+  "categoryId": "",
+  "imageUrl": "weddings/<wedding-id>/<uuid>.webp",
+  "isPublic": true,
+  "suggestedAmounts": ["101", "501", "1001"],
+  "targetAmount": "1,50,000",
+  "allowContributions": true,
+  "allowOverfunding": false
 }
 ```
 
-## 3. Wishlist — Phase 3
+Physical gifts send `productPrice`, `externalUrl` (https only), `allowReservation`, `allowContributions` instead of
+`targetAmount`/`allowOverfunding`. Amounts are whole rupees as typed; the server converts them to paise.
 
-| Method | Path                 | Transport                          | Auth                | Purpose                                                                |
-| ------ | -------------------- | ---------------------------------- | ------------------- | ---------------------------------------------------------------------- |
-| POST   | `/api/wishlist`      | Server Action `createWishlistItem` | Member              | Cash dream or physical gift (discriminated union on `itemType`)        |
-| PATCH  | `/api/wishlist/[id]` | Server Action `updateWishlistItem` | Member              | Edit, activate/deactivate, mark completed, reorder                     |
-| DELETE | `/api/wishlist/[id]` | Server Action `removeWishlistItem` | Member              | Deletes only when no financial/reservation history, otherwise archives |
-| GET    | `/api/wishlist/[id]` | Route Handler                      | Public (if visible) | Public-safe item + funding summary                                     |
+`GET /api/wishlist/[id]` (public JSON) remains planned for Phase 4.
 
 ## 4. Contributions — Phase 4/5
 

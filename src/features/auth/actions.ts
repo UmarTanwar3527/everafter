@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation"
 
+import { publicEnv } from "@/config/public-env"
 import { DEFAULT_AFTER_SIGN_IN } from "@/config/routes"
 import {
   emailOnlySchema,
@@ -11,7 +12,7 @@ import {
   resetPasswordSchema,
 } from "@/features/auth/schemas"
 import { getAuthService } from "@/features/auth/service"
-import { ok, validationFailure, type ActionResult } from "@/lib/action-result"
+import { fail, ok, validationFailure, type ActionResult } from "@/lib/action-result"
 import { safeRedirectPath } from "@/lib/security/redirects"
 
 /** Server Actions never trust client-side validation: every input is re-validated here. */
@@ -62,4 +63,18 @@ export async function resetPasswordAction(input: unknown): Promise<ActionResult>
 export async function signOutAction(): Promise<void> {
   await getAuthService().signOut()
   redirect("/")
+}
+
+/**
+ * Starts "Continue with Google". Returns the provider URL for the browser to follow; the session is
+ * created when Google redirects back to /auth/callback. Only available when explicitly enabled.
+ */
+export async function googleSignInAction(next?: unknown): Promise<ActionResult<{ url: string }>> {
+  if (!publicEnv.googleAuthEnabled) {
+    return fail(
+      "SERVICE_UNAVAILABLE",
+      "Google sign-in isn't available. Please use your email instead."
+    )
+  }
+  return getAuthService().startGoogleSignIn({ next: safeRedirectPath(next, DEFAULT_AFTER_SIGN_IN) })
 }

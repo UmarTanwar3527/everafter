@@ -41,7 +41,7 @@ describe("Supabase auth service", () => {
       password: "secret123",
       options: {
         data: { full_name: "Priya" },
-        emailRedirectTo: "https://everafter.example/auth/confirm?next=/",
+        emailRedirectTo: "https://everafter.example/auth/confirm?next=/dashboard",
       },
     })
   })

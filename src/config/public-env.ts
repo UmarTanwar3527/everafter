@@ -26,6 +26,13 @@ export const publicEnv = {
     supabaseUrl && supabasePublishableKey
       ? { url: supabaseUrl, publishableKey: supabasePublishableKey }
       : null,
+  /**
+   * "Continue with Google" is shown only when explicitly enabled AND Supabase is configured.
+   * Enable it after configuring the Google provider in Supabase Auth (docs/DEPLOYMENT.md).
+   */
+  googleAuthEnabled:
+    Boolean(supabaseUrl && supabasePublishableKey) &&
+    process.env.NEXT_PUBLIC_GOOGLE_AUTH_ENABLED?.trim() === "true",
   supportEmail: optional(z.email(), process.env.NEXT_PUBLIC_SUPPORT_EMAIL),
   social: {
     instagram: optional(httpsUrl, process.env.NEXT_PUBLIC_INSTAGRAM_URL),

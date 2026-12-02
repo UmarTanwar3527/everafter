@@ -3,10 +3,12 @@ import { cn } from "cn"
 import { GiftIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
+import { CardImagePlaceholder } from "@/components/wishlist/card-image-placeholder"
 import type { SiteImage } from "@/config/images"
+import type { GiftAvailability } from "@/features/wishlist/types"
 import { formatINR, type Paise } from "@/lib/money"
 
-export type GiftAvailability = "available" | "reserved" | "purchased"
+export type { GiftAvailability }
 
 const availability: Record<
   GiftAvailability,
@@ -19,9 +21,9 @@ const availability: Record<
 
 export interface GiftCardProps {
   title: string
-  category: string
-  description: string
-  image: SiteImage | { src: string; alt: string }
+  category?: string | null
+  description?: string | null
+  image: SiteImage | { src: string; alt: string } | null
   price: Paise
   status: GiftAvailability
   isSample?: boolean
@@ -50,18 +52,26 @@ export function GiftCard({
       )}
     >
       <div className="relative aspect-[4/3] overflow-hidden bg-champagne-soft">
-        <Image
-          src={image.src}
-          alt={image.alt}
-          fill
-          sizes="(min-width: 1280px) 400px, (min-width: 768px) 45vw, 100vw"
-          className="object-cover transition-transform duration-700 ease-elegant group-hover/gift:scale-[1.03]"
-          placeholder={typeof image.src === "string" ? "empty" : "blur"}
-        />
+        {image ? (
+          <Image
+            src={image.src}
+            alt={image.alt}
+            fill
+            sizes="(min-width: 1280px) 400px, (min-width: 768px) 45vw, 100vw"
+            className="object-cover transition-transform duration-700 ease-elegant group-hover/gift:scale-[1.03]"
+            placeholder={typeof image.src === "string" ? "empty" : "blur"}
+          />
+        ) : (
+          <CardImagePlaceholder kind="gift" />
+        )}
         <div className="absolute inset-x-4 top-4 flex flex-wrap items-center justify-between gap-2">
-          <Badge variant="soft" className="bg-warm-white/90 backdrop-blur-sm">
-            {category}
-          </Badge>
+          {category ? (
+            <Badge variant="soft" className="bg-warm-white/90 backdrop-blur-sm">
+              {category}
+            </Badge>
+          ) : (
+            <span />
+          )}
           {isSample ? <Badge variant="sample">Sample</Badge> : null}
         </div>
       </div>
@@ -73,9 +83,11 @@ export function GiftCard({
             Physical gift
           </p>
           <h3 className="text-2xl leading-tight">{title}</h3>
-          <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
-            {description}
-          </p>
+          {description ? (
+            <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+              {description}
+            </p>
+          ) : null}
         </div>
 
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3">

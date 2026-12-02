@@ -39,6 +39,7 @@ export const serverEnvSchema = z
     NEXT_PUBLIC_SUPABASE_URL: optionalUrl,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: optionalString,
     SUPABASE_SECRET_KEY: optionalString,
+    NEXT_PUBLIC_GOOGLE_AUTH_ENABLED: booleanFlag(false),
 
     RESEND_API_KEY: optionalString,
     EMAIL_FROM: optionalString,

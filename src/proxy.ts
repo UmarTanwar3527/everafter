@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 
 import { publicEnv } from "@/config/public-env"
-import { isProtectedPath } from "@/config/routes"
+import { DEFAULT_AFTER_SIGN_IN, isProtectedPath, isSignedOutOnlyPath } from "@/config/routes"
 import { updateSession } from "@/lib/supabase/proxy"
 
 /**
@@ -26,13 +26,30 @@ export async function proxy(request: NextRequest) {
 
   const { response, userId } = await updateSession(request, publicEnv.supabase)
 
+  const redirectTo = (url: URL) => {
+    const redirect = NextResponse.redirect(url)
+    // Carry over any cookie changes (e.g. a refreshed or cleared session).
+    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie)
+    return redirect
+  }
+
   if (!userId && isProtectedPath(pathname)) {
     const loginUrl = new URL("/login", request.url)
     loginUrl.searchParams.set("next", `${pathname}${search}`)
-    const redirect = NextResponse.redirect(loginUrl)
-    // Carry over any cookie changes (e.g. a cleared, expired session).
-    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie)
-    return redirect
+    return redirectTo(loginUrl)
+  }
+
+  // Signed-in couples don't need the sign-in or sign-up forms. Visits carrying ?next or ?error came
+  // from the Data Access Layer (e.g. a suspended account or a session the Auth server rejected),
+  // so they must render the form rather than bounce back — otherwise the two would redirect in a loop.
+  const { searchParams } = request.nextUrl
+  if (
+    userId &&
+    isSignedOutOnlyPath(pathname) &&
+    !searchParams.has("next") &&
+    !searchParams.has("error")
+  ) {
+    return redirectTo(new URL(DEFAULT_AFTER_SIGN_IN, request.url))
   }
 
   return response

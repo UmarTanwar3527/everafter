@@ -13,6 +13,14 @@ const messages: Record<string, { title: string; body: string }> = {
     title: "Sign-in isn't available yet",
     body: "We're still connecting our secure sign-in service. Please check back soon.",
   },
+  account_suspended: {
+    title: "This account is suspended",
+    body: "You can't manage a wedding page from this account at the moment. Please contact EverAfter support.",
+  },
+  oauth_failed: {
+    title: "We couldn't sign you in with Google",
+    body: "Please try again, or sign in with your email and password.",
+  },
 }
 
 /** Shows the outcome of an emailed auth link (?error=…). Rendered inside <Suspense>. */

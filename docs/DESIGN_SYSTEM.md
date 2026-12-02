@@ -1,6 +1,6 @@
 # EverAfter — Design System
 
-> Status: **Built (Phase 1).** Source of truth for tokens is `src/app/globals.css`; components live in `src/components/ui`.
+> Status: **Built (Phase 1), extended in Phase 3** (dashboard and form components). Source of truth for tokens is `src/app/globals.css`; components live in `src/components/ui`.
 
 ## 1. Direction
 
@@ -84,11 +84,23 @@ Loaded with `next/font/google` (self-hosted at build, `display: swap`). Section 
 | Container / Section / SectionHeader | `layout/`                         | Page rhythm                                                                                                                                                                                          |
 | SiteHeader / MobileNav / SiteFooter | `layout/`                         | Sticky header, sheet menu with `aria-current`, config-driven footer                                                                                                                                  |
 | FundingProgress                     | `wishlist/funding-progress.tsx`   | Server-rendered `role="progressbar"`, respects privacy (`showAmounts`)                                                                                                                               |
-| DreamCard / GiftCard                | `wishlist/`                       | Shared by the marketing demo and (Phase 4) real wedding pages; `action` slot for CTAs                                                                                                                |
+| DreamCard / GiftCard                | `wishlist/`                       | Shared by the marketing demo, the couple's preview and the public page; `action` slot for CTAs; photo placeholder when none; percent-only meter when amounts are private                             |
+| DropdownMenu                        | `ui/dropdown-menu.tsx`            | Radix menu for secondary row actions (pause, complete, archive, delete)                                                                                                                              |
+| NativeSelect                        | `ui/native-select.tsx`            | Styled native `<select>` (best on mobile keyboards)                                                                                                                                                  |
+| ToggleField                         | `ui/toggle-field.tsx`             | Native checkbox with `role="switch"`, drawn as a switch; whole row clickable; named by its label, described by its description                                                                       |
+| ImageUploadField                    | `media/image-upload-field.tsx`    | Preview, upload/replace/remove; resizes in the browser; status in a polite live region                                                                                                               |
+| AmountChipsField                    | `wishlist/amount-chips-field.tsx` | Suggested amounts as removable chips (avoids comma ambiguity with Indian digit grouping)                                                                                                             |
+| ConfirmDialog                       | `dashboard/confirm-dialog.tsx`    | Confirmation for archive, delete and unpublish                                                                                                                                                       |
+| Dashboard shell                     | `app/(dashboard)/layout.tsx`      | Sidebar (`w-72`) on `lg+`, sheet menu below; active state streams in without blocking the static shell                                                                                               |
+| PageHeader / StatCard / EmptyState  | `dashboard/`                      | Page title block; one database-backed figure (`emphasis` for the headline total); empty state with one next step                                                                                     |
+| WeddingPageView                     | `wedding/wedding-page-view.tsx`   | The guest-facing page (hero over a ≥ 55–90 % espresso overlay, story, details, wishlist, closing); also the preview                                                                                  |
 
 ## 7. Content rules
 
 - Demo content is always labelled **Sample** and comes only from `src/content/sample-wishlist.ts`.
 - No invented testimonials, customer names, statistics or company history.
 - Physical gifts always state they are bought from the retailer, not paid through EverAfter.
+- Lists that can contain long names use `grid-cols-1` (not a bare `grid`) and `min-w-0` around truncated text, so they never
+  overflow a 360 px screen.
+- Simulated transactions carry the `test` badge; anonymous contributions are labelled "Anonymous to other guests" for the couple.
 - Copy uses British/Indian English and Indian number formatting (₹1,50,000).

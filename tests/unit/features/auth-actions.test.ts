@@ -32,9 +32,12 @@ describe("loginAction", () => {
   })
 
   it.each(["https://evil.example.com", "//evil.example.com", "/\\evil.example.com", 42])(
-    "ignores an unsafe `next` value (%j)",
+    "ignores an unsafe `next` value (%j) and goes to the dashboard",
     async (next) => {
-      expect(await loginAction(credentials, next)).toEqual({ ok: true, data: { redirectTo: "/" } })
+      expect(await loginAction(credentials, next)).toEqual({
+        ok: true,
+        data: { redirectTo: "/dashboard" },
+      })
     }
   )
 

@@ -1,6 +1,6 @@
 # EverAfter — Deployment
 
-> Local setup and the database workflow reflect the current code (Phase 2). The hosted-Supabase steps in §4 are the
+> Local setup and the database workflow reflect the current code (Phase 3). The hosted-Supabase steps in §4 are the
 > intended process; they have not yet been executed because no Supabase project exists. Vercel steps (§5) are the target process.
 
 ## 1. Prerequisites
@@ -33,7 +33,7 @@ npm run format      # Prettier (with Tailwind class sorting)
 ```
 
 With no Supabase variables set, the marketing site runs fully; account features report that authentication is not
-configured, and `/dashboard` and `/admin` redirect to `/login`.
+configured, and `/dashboard`, `/onboarding` and `/admin` redirect to `/login`.
 
 ### Database workflow (no Docker needed)
 
@@ -65,7 +65,8 @@ See `.env.example` for the full list with comments. Summary:
 | `NEXT_PUBLIC_APP_URL`                                                                                           | Prod                  | Public                              | Canonical URLs, sitemap, share links                                                                                            |
 | `NEXT_PUBLIC_SUPABASE_URL`                                                                                      | Phase 2+              | Public                              |                                                                                                                                 |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`                                                                          | Phase 2+              | Public                              | Supabase's current name for the anon key (`sb_publishable_…`). Legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` is accepted as a fallback |
-| `SUPABASE_SECRET_KEY`                                                                                           | Phase 2+              | **Server**                          | Current name for the service-role key (`sb_secret_…`). Legacy `SUPABASE_SERVICE_ROLE_KEY` accepted                              |
+| `SUPABASE_SECRET_KEY`                                                                                           | Phase 2+              | **Server**                          | Current name for the service-role key (`sb_secret_…`). Legacy `SUPABASE_SERVICE_ROLE_KEY` accepted. Also enables rate limits    |
+| `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED`                                                                               | Optional              | Public                              | `true` shows "Continue with Google" — only after step 4b below                                                                  |
 | `RESEND_API_KEY`, `EMAIL_FROM`                                                                                  | Phase 7               | Server                              | Verified sending domain required                                                                                                |
 | `PAYMENT_PROVIDER`                                                                                              | —                     | Server                              | `razorpay` \| `test`                                                                                                            |
 | `PAYMENTS_ENABLED`                                                                                              | —                     | Server                              | Default `false`                                                                                                                 |
@@ -78,6 +79,14 @@ See `.env.example` for the full list with comments. Summary:
 
 The server validates these at startup (`src/instrumentation.ts`) and prints which integrations are active.
 
+**Build-time values:** `NEXT_PUBLIC_*` variables are inlined at build time, and `next.config.ts` reads
+`NEXT_PUBLIC_SUPABASE_URL` during the build to allow that project's `wedding-media` bucket in the image optimiser. Set them in
+the build environment, not only at runtime, or uploaded photos will not render.
+
+**Request size:** photo uploads go through a Server Action limited to 4.4 MB (`experimental.serverActions.bodySizeLimit`);
+the browser resizes photos first and the server accepts files up to 4 MiB. This stays under Vercel's 4.5 MB function request
+limit — keep it below your platform's limit if self-hosting behind a proxy.
+
 ## 4. Supabase (hosted project setup)
 
 1. **Create projects** `everafter-dev`, `everafter-staging`, `everafter-prod`. Region: Mumbai (`ap-south-1`) for latency and
@@ -88,10 +97,15 @@ The server validates these at startup (`src/instrumentation.ts`) and prints whic
    Do **not** push `supabase/seed.sql` to staging or production; for the dev project only, run it once in the SQL editor if
    demo data is wanted.
 4. **Auth → URL configuration:** Site URL = `NEXT_PUBLIC_APP_URL`; redirect URLs = `<site>/auth/confirm` and `<site>/auth/callback`.
+
+   4b. **Google sign-in (optional):** create an OAuth client in Google Cloud (authorised redirect URI:
+   `https://<project-ref>.supabase.co/auth/v1/callback`), enable the Google provider in Supabase Auth with its client id and
+   secret, then set `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true` and redeploy.
+
 5. **Auth → Providers → Email:** confirm email ON, secure password change ON, minimum length 8 with letters + digits, and
    **leaked password protection ON** (mirrors `supabase/config.jsonc`).
 6. **Auth → Email templates** (recommended, so links work on any device): change the action links to
-   - Confirm signup: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/`
+   - Confirm signup: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/dashboard`
    - Reset password: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery`
    - Change email: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email_change`
 
@@ -112,7 +126,8 @@ The server validates these at startup (`src/instrumentation.ts`) and prints whic
 3. `PAYMENTS_ENABLED=false` in every environment until the live-activation checklist in `PAYMENT_FLOW.md` is signed off.
 4. Configure the Razorpay webhook URL: `https://<domain>/api/webhooks/razorpay`.
 5. Add the production domain; set `NEXT_PUBLIC_APP_URL` to it.
-6. Post-deploy smoke test: homepage, a published test wedding, test-mode contribution, reservation, admin login.
+6. Post-deploy smoke test: homepage; register → confirm → onboarding with a photo upload → publish → open `/w/<slug>` signed
+   out → unpublish (page disappears); later phases add test-mode contribution, reservation and admin login.
 
 ## 6. Rollback
 

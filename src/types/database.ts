@@ -842,6 +842,35 @@ export type Database = {
         Args: { p_key: string; p_limit: number; p_window_seconds: number }
         Returns: boolean
       }
+      first_available_slug: { Args: { p_candidates: string[] }; Returns: string }
+      get_dashboard_wishlist: {
+        Args: { p_wedding_id: string }
+        Returns: {
+          allow_contributions: boolean
+          allow_overfunding: boolean
+          allow_reservation: boolean
+          availability: string
+          category_id: string
+          category_name: string
+          contributor_count: number
+          created_at: string
+          description: string
+          external_url: string
+          has_history: boolean
+          id: string
+          image_url: string
+          is_public: boolean
+          item_type: string
+          product_price: number
+          raised_amount: number
+          sort_order: number
+          status: string
+          suggested_amounts: number[]
+          target_amount: number
+          title: string
+          updated_at: string
+        }[]
+      }
       get_public_wedding: {
         Args: { p_slug: string }
         Returns: {
@@ -893,7 +922,92 @@ export type Database = {
           title: string
         }[]
       }
+      get_wedding_activity: {
+        Args: { p_limit?: number; p_wedding_id: string }
+        Returns: {
+          amount: number
+          guest_name: string
+          is_anonymous: boolean
+          is_test: boolean
+          item_id: string
+          item_title: string
+          kind: string
+          message: string
+          occurred_at: string
+        }[]
+      }
+      get_wedding_preview: {
+        Args: { p_wedding_id: string }
+        Returns: {
+          allow_anonymous: boolean
+          allow_search_indexing: boolean
+          city: string
+          cover_image: string
+          id: string
+          max_contribution: number
+          min_contribution: number
+          partner_one_name: string
+          partner_two_name: string
+          profile_image: string
+          published_at: string
+          show_contribution_amounts: boolean
+          show_contributor_names: boolean
+          show_guest_messages: boolean
+          slug: string
+          story: string
+          title: string
+          updated_at: string
+          venue: string
+          wedding_date: string
+          welcome_message: string
+        }[]
+      }
+      get_wedding_stats: {
+        Args: { p_wedding_id: string }
+        Returns: {
+          contribution_count: number
+          contributor_count: number
+          dream_count: number
+          dreams_funded: number
+          gift_count: number
+          gifts_purchased: number
+          gifts_reserved: number
+          includes_test_data: boolean
+          item_count: number
+          remaining_funding: number
+          total_raised: number
+        }[]
+      }
+      get_wishlist_preview: {
+        Args: { p_wedding_id: string }
+        Returns: {
+          allow_contributions: boolean
+          allow_overfunding: boolean
+          allow_reservation: boolean
+          availability: string
+          category_name: string
+          category_slug: string
+          contributor_count: number
+          description: string
+          external_url: string
+          funded_percent: number
+          id: string
+          image_url: string
+          item_type: string
+          product_price: number
+          raised_amount: number
+          sort_order: number
+          status: string
+          suggested_amounts: number[]
+          target_amount: number
+          title: string
+        }[]
+      }
       is_slug_available: { Args: { p_slug: string }; Returns: boolean }
+      reorder_wishlist_items: {
+        Args: { p_item_ids: string[]; p_wedding_id: string }
+        Returns: number
+      }
     }
     Enums: {
       [_ in never]: never

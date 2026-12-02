@@ -1,7 +1,7 @@
 # EverAfter — Database Schema
 
-> **Status: Implemented (Phase 2)** in `supabase/migrations/` and verified by `npm run test:db`
-> (53 tests on PostgreSQL 16 with a Supabase compatibility shim). Not yet applied to a hosted Supabase project —
+> **Status: Implemented (Phases 2–3)** in `supabase/migrations/` and verified by `npm run test:db`
+> (69 tests on PostgreSQL 16 with a Supabase compatibility shim). Not yet applied to a hosted Supabase project —
 > see `DEVELOPMENT_PROGRESS.md`. Transactional payment and reservation functions arrive in Phases 5–6.
 
 ## 1. Conventions
@@ -20,17 +20,18 @@
 
 ## 2. Migrations
 
-| File                              | Contents                                                                                                     |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `20261202120000_foundation.sql`   | `private` schema, trigger helpers, `profiles` (+ auth user trigger), `admin_users`, `is_admin()`             |
-| `20261202120100_weddings.sql`     | `weddings`, `wedding_members`, slug rules, owner-membership trigger, publishing guard, `is_slug_available()` |
-| `20261202120200_wishlist.sql`     | `wishlist_categories` (+ 6 reference rows), `wishlist_items`                                                 |
-| `20261202120300_payments.sql`     | `contributions`, `payments`, `payment_status_history`, `payment_events`, `refunds`                           |
-| `20261202120400_reservations.sql` | `gift_reservations`, one-active-reservation index, item delete guard                                         |
-| `20261202120500_platform.sql`     | `notifications`, `reports`, `admin_actions`, `rate_limits`, `check_rate_limit()`                             |
-| `20261202120600_rls.sql`          | RLS enablement, privileges, all policies                                                                     |
-| `20261202120700_public_api.sql`   | `get_public_wedding()`, `get_public_wishlist()`                                                              |
-| `20261202120800_storage.sql`      | `wedding-media` bucket and storage policies                                                                  |
+| File                                   | Contents                                                                                                                    |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `20261202120000_foundation.sql`        | `private` schema, trigger helpers, `profiles` (+ auth user trigger), `admin_users`, `is_admin()`                            |
+| `20261202120100_weddings.sql`          | `weddings`, `wedding_members`, slug rules, owner-membership trigger, publishing guard, `is_slug_available()`                |
+| `20261202120200_wishlist.sql`          | `wishlist_categories` (+ 6 reference rows), `wishlist_items`                                                                |
+| `20261202120300_payments.sql`          | `contributions`, `payments`, `payment_status_history`, `payment_events`, `refunds`                                          |
+| `20261202120400_reservations.sql`      | `gift_reservations`, one-active-reservation index, item delete guard                                                        |
+| `20261202120500_platform.sql`          | `notifications`, `reports`, `admin_actions`, `rate_limits`, `check_rate_limit()`                                            |
+| `20261202120600_rls.sql`               | RLS enablement, privileges, all policies                                                                                    |
+| `20261202120700_public_api.sql`        | `get_public_wedding()`, `get_public_wishlist()`                                                                             |
+| `20261202120800_storage.sql`           | `wedding-media` bucket and storage policies                                                                                 |
+| `20261202200000_couple_experience.sql` | Shared funding/availability/guest-view helpers; preview, dashboard, statistics and activity reads; reorder; slug suggestion |
 
 `supabase/seed.sql` — development-only demo data (see §8).
 
@@ -154,6 +155,13 @@ Written **automatically** by trigger on every payment insert/status change: `fro
 | `public.get_public_wedding(slug)`                                                                                                                                                                                | anon, authenticated | Public-safe wedding fields; date/venue/city only when shown                                                                                                                                                                                                         |
 | `public.get_public_wishlist(wedding_id)`                                                                                                                                                                         | anon, authenticated | Active/completed public items with funding from **paid + partially refunded contributions, net of refunds**; `raised_amount` only if amounts are public, `contributor_count` (distinct guests) only if names are public, `funded_percent` always; gift availability |
 | `public.is_slug_available(slug)`                                                                                                                                                                                 | authenticated       | Onboarding slug check                                                                                                                                                                                                                                               |
+| `public.first_available_slug(candidates[])`                                                                                                                                                                      | authenticated       | First valid, unreserved, unused slug from ≤ 20 ordered candidates (onboarding)                                                                                                                                                                                      |
+| `public.get_wedding_preview(id)`, `public.get_wishlist_preview(id)`                                                                                                                                              | members             | Exactly the guest view (privacy applied) for any status, including drafts                                                                                                                                                                                           |
+| `public.get_dashboard_wishlist(id)`                                                                                                                                                                              | members             | Every item (hidden/archived too) with unmasked verified funding, contributor count, availability and `has_history` (archive-only)                                                                                                                                   |
+| `public.get_wedding_stats(id)`                                                                                                                                                                                   | members             | Overview figures from verified rows: total raised (net of refunds), contributions, distinct contributors, items, dreams funded, remaining (open dreams), gifts reserved/purchased, `includes_test_data`                                                             |
+| `public.get_wedding_activity(id, limit ≤ 50)`                                                                                                                                                                    | members             | Recent verified contributions and active reservations, newest first                                                                                                                                                                                                 |
+| `public.reorder_wishlist_items(id, item_ids[])`                                                                                                                                                                  | members (invoker)   | Sets `sort_order` in one statement under RLS; all-or-nothing (`P0002` if any id is foreign/unknown, `22023` for duplicates)                                                                                                                                         |
+| `private.wishlist_funding`, `private.gift_availability`, `private.wedding_public_view`, `private.wishlist_public_view`                                                                                           | internal            | Single definitions shared by the guest API, the preview and the dashboard                                                                                                                                                                                           |
 | `public.check_rate_limit(key, limit, window)`                                                                                                                                                                    | service role        | Rate limiting                                                                                                                                                                                                                                                       |
 | `private.is_admin()`, `private.is_wedding_member(id, roles)`, `private.current_user_is_active()`, `private.shares_wedding_with(id)`, `private.is_wedding_publicly_visible(id)`, `private.can_manage_media(name)` | used by policies    | Authorisation helpers                                                                                                                                                                                                                                               |
 | _Phase 5:_ `create_pending_contribution`, `apply_payment_event`, `record_refund`                                                                                                                                 | service role        | Atomic money movement                                                                                                                                                                                                                                               |
@@ -198,6 +206,8 @@ Everything is labelled "(Demo)" and flagged `is_test`.
 
 ## 9. Verification
 
-`npm run db:start && npm run test:db` builds a fresh database from the migrations and runs 53 tests covering public visibility,
+`npm run db:start && npm run test:db` builds a fresh database from the migrations and runs 69 tests covering public visibility,
 privacy settings, funding rules, cross-user isolation, column privileges, editor restrictions, slug rules, amount validation,
-financial immutability, audit history, webhook idempotency, double-reservation prevention, admin access, storage folders and rate limits.
+financial immutability, audit history, webhook idempotency, double-reservation prevention, admin access, storage folders, rate
+limits, and (Phase 3) preview parity with the guest view, member-only dashboard reads, statistics from verified rows only,
+activity, atomic reordering and slug suggestions.

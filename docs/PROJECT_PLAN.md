@@ -56,17 +56,24 @@ Couples publish a personalised wedding page with **cash dreams** (group-funded) 
 
 ### Phase 3 — Couple experience
 
-- [ ] Registration, login, logout, email verification, password reset, Google OAuth (if configured)
-- [ ] `proxy.ts` session refresh + optimistic route protection; DAL `requireUser()` for real checks
-- [ ] 7-step resumable onboarding (couple → wedding → customise → first item → preview → publish)
-- [ ] Slug generation with duplicate handling and availability check
-- [ ] Dashboard overview (real aggregates only), wedding management, photo uploads
-- [ ] Wishlist CRUD, reorder, activate/deactivate, mark complete, archive-not-delete
-- [ ] Privacy settings; publish / unpublish
+- [x] Registration, login, logout, email verification, password reset (Phase 2 wiring) now landing on `/dashboard`; signed-in
+      visitors skip `/login`/`/register`; suspended-account message
+- [x] Google OAuth built behind `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED` — _off until an OAuth client is configured_
+- [x] `proxy.ts` session refresh + optimistic protection of `/dashboard`, `/onboarding`, `/admin`; DAL `requireWedding()`,
+      `requireOnboardingStep()`, `authoriseWedding()` for real checks
+- [x] 7-step resumable onboarding (account → couple → details → customise → first item → preview → publish)
+- [x] Slug generation with duplicate handling (`first_available_slug`, retry on races), live availability check, editing
+- [x] Dashboard overview (real aggregates only: `get_wedding_stats`, `get_wedding_activity`), wedding management, photo uploads
+- [x] Wishlist CRUD, reorder (atomic), activate/deactivate, mark complete, archive-not-delete, restore
+- [x] Privacy settings and contribution limits; publish / unpublish with server-side rules
+- [x] Read-only contributions and gift-reservation records (management arrives with Phases 5–6)
+- [x] Couple preview identical to the guest view; minimal public `/w/[slug]` page (Phase 4 completes it)
+- [ ] **Run the couple journey end to end on a hosted Supabase project** (uploads, auth emails, publish) — _blocked: no project_
 
 ### Phase 4 — Guest experience
 
-- [ ] `/w/[slug]` public page (cached, tag-revalidated), `/w/[slug]/dream/[id]`
+- [ ] `/w/[slug]` public page: caching with tag revalidation (a minimal uncached version shipped in Phase 3), request-time 404
+      for unpublished pages, `/w/[slug]/dream/[id]`
 - [ ] Contribution form (suggested + custom amounts, limits, anonymity, message), review step
 - [ ] Privacy settings respected everywhere; WhatsApp share + copy link
 - [ ] Dynamic metadata, OG images, `noindex` unless the couple opts in
@@ -112,16 +119,16 @@ Couples publish a personalised wedding page with **cash dreams** (group-funded) 
 
 ## 4. Dependencies
 
-| Dependency                                                        | Needed from               | Status                                                                                                               |
-| ----------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Supabase project (URL, publishable key, secret key)               | Phase 2 sign-off, Phase 3 | **Missing.** Phase 2 was built and tested without it (local Postgres + shim); live auth flows and hosted RLS need it |
-| Google OAuth client (optional)                                    | Phase 3                   | Not configured                                                                                                       |
-| Razorpay test-mode keys + webhook secret                          | Phase 5                   | Not configured                                                                                                       |
-| Razorpay Route / marketplace approval, settlement model, KYC flow | Before live payments      | **Business/legal decision required**                                                                                 |
-| Resend API key + verified sending domain                          | Phase 7                   | Not configured                                                                                                       |
-| PostHog project key, Sentry DSN                                   | Phase 8                   | Not configured                                                                                                       |
-| Production domain, support email, social accounts                 | Before launch             | Not provided                                                                                                         |
-| Licensed brand photography                                        | Before launch             | Interim Unsplash images in use — see `ASSET_CREDITS.md`                                                              |
+| Dependency                                                        | Needed from          | Status                                                                                                                         |
+| ----------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Supabase project (URL, publishable key, secret key)               | Phase 2–3 sign-off   | **Missing.** Phases 2–3 built and tested without it (local Postgres + shim); live auth, uploads and the couple journey need it |
+| Google OAuth client (optional)                                    | Phase 3              | Not configured — feature built and disabled by flag                                                                            |
+| Razorpay test-mode keys + webhook secret                          | Phase 5              | Not configured                                                                                                                 |
+| Razorpay Route / marketplace approval, settlement model, KYC flow | Before live payments | **Business/legal decision required**                                                                                           |
+| Resend API key + verified sending domain                          | Phase 7              | Not configured                                                                                                                 |
+| PostHog project key, Sentry DSN                                   | Phase 8              | Not configured                                                                                                                 |
+| Production domain, support email, social accounts                 | Before launch        | Not provided                                                                                                                   |
+| Licensed brand photography                                        | Before launch        | Interim Unsplash images in use — see `ASSET_CREDITS.md`                                                                        |
 
 ## 5. Technical risks
 

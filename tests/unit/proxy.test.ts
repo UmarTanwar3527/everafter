@@ -6,14 +6,18 @@ import { isProtectedPath } from "@/config/routes"
 import { proxy } from "@/proxy"
 
 describe("isProtectedPath", () => {
-  it.each(["/dashboard", "/dashboard/wishlist", "/admin", "/admin/payments"])(
-    "protects %s",
-    (path) => {
-      expect(isProtectedPath(path)).toBe(true)
-    }
-  )
+  it.each([
+    "/dashboard",
+    "/dashboard/wishlist",
+    "/onboarding",
+    "/onboarding/publish",
+    "/admin",
+    "/admin/payments",
+  ])("protects %s", (path) => {
+    expect(isProtectedPath(path)).toBe(true)
+  })
 
-  it.each(["/", "/dashboards", "/administrator", "/w/rahul-priya", "/login"])(
+  it.each(["/", "/dashboards", "/onboardings", "/administrator", "/w/rahul-priya", "/login"])(
     "does not protect %s",
     (path) => {
       expect(isProtectedPath(path)).toBe(false)
