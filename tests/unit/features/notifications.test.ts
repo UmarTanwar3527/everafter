@@ -33,6 +33,7 @@ function contributionDb(claim: string | null = "delivery-1") {
             guest_name: "Ananya <b>Iyer</b>",
             guest_email: "ananya@example.com",
             amount: 501000,
+            fee_amount: 12600,
             refunded_amount: 0,
             message: "Eat all the laksa <script>alert(1)</script>",
             is_anonymous: false,
@@ -137,6 +138,14 @@ describe("notifyContributionPaid", () => {
     expect(receipt[0].to).toBe("ananya@example.com")
     expect(receipt[0].idempotencyKey).toBe("delivery-1")
     expect(receipt[0].html).not.toContain("<script>")
+    // The guest's receipt shows the convenience fee and total; the couple's email shows only the gift.
+    expect(receipt[0].html).toContain("Convenience fee")
+    expect(receipt[0].html).toContain("₹126")
+    expect(receipt[0].html).toContain("₹5,136")
+    const couple = sendEmail.mock.calls[1] as unknown as [{ html: string }]
+    expect(couple[0].html).toContain("₹5,010")
+    expect(couple[0].html).not.toContain("Convenience fee")
+    expect(couple[0].html).not.toContain("₹5,136")
 
     const inApp = fake.queries.find((query) => query.table === "notifications")
     expect(inApp?.op).toBe("upsert")

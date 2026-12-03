@@ -124,4 +124,5 @@ export const PG = {
   checkViolation: "23514",
   foreignKeyViolation: "23503",
   notNullViolation: "23502",
+  invalidParameterValue: "22023",
 } as const

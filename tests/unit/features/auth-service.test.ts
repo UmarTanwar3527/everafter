@@ -46,6 +46,25 @@ describe("Supabase auth service", () => {
     })
   })
 
+  it("reports whether the new account is signed in straight away", async () => {
+    const details = { fullName: "P", email: "p@example.com", password: "secret123" }
+    // Email confirmation on: no session yet.
+    auth.signUp.mockResolvedValue({ data: { user: { id: "u1" }, session: null }, error: null })
+    expect(await service.register(details)).toEqual({
+      ok: true,
+      data: { signedIn: false, userId: null },
+    })
+    // Email confirmation off: Supabase returns a session and the user can start immediately.
+    auth.signUp.mockResolvedValue({
+      data: { user: { id: "u1" }, session: { access_token: "t" } },
+      error: null,
+    })
+    expect(await service.register(details)).toEqual({
+      ok: true,
+      data: { signedIn: true, userId: "u1" },
+    })
+  })
+
   it("treats an already-registered email as success (no account enumeration)", async () => {
     auth.signUp.mockResolvedValue({ error: authError("user_already_exists") })
     expect(

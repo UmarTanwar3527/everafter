@@ -2,6 +2,8 @@ import "server-only"
 
 import { z } from "zod"
 
+import { DEFAULT_GUEST_FEE_PERCENT, MAX_GUEST_FEE_PERCENT } from "@/features/contributions/fees"
+
 /**
  * Server-side environment configuration.
  *
@@ -64,6 +66,15 @@ export const serverEnvSchema = z
     RAZORPAY_KEY_ID: optionalString,
     RAZORPAY_KEY_SECRET: optionalString,
     RAZORPAY_WEBHOOK_SECRET: optionalString,
+    /** Convenience fee guests pay on top of their gift, in percent (0–10; 0 = none). See features/contributions/fees.ts. */
+    GUEST_FEE_PERCENT: z.preprocess(
+      emptyToUndefined,
+      z.coerce
+        .number({ error: "GUEST_FEE_PERCENT must be a number, e.g. 2.5" })
+        .min(0, "GUEST_FEE_PERCENT can't be negative")
+        .max(MAX_GUEST_FEE_PERCENT, `GUEST_FEE_PERCENT can be at most ${MAX_GUEST_FEE_PERCENT}`)
+        .default(DEFAULT_GUEST_FEE_PERCENT)
+    ),
 
     NEXT_PUBLIC_POSTHOG_KEY: optionalString,
     NEXT_PUBLIC_POSTHOG_HOST: optionalUrl,

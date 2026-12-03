@@ -19,7 +19,15 @@ import { createSupabaseServerClient } from "@/lib/supabase/server"
  */
 
 export interface AuthService {
-  register(input: { fullName: string; email: string; password: string }): Promise<ActionResult>
+  /**
+   * `signedIn` is true when the account is usable immediately (Supabase "Confirm email" is off) — the
+   * session cookie is already set. Otherwise the user must open the emailed confirmation link first.
+   */
+  register(input: {
+    fullName: string
+    email: string
+    password: string
+  }): Promise<ActionResult<{ signedIn: boolean; userId: string | null }>>
   signIn(input: { email: string; password: string }): Promise<ActionResult>
   requestPasswordReset(input: { email: string }): Promise<ActionResult>
   resendVerification(input: { email: string }): Promise<ActionResult>
@@ -121,7 +129,7 @@ export function createSupabaseAuthService(
   return {
     async register({ fullName, email, password }) {
       const auth = await getAuth()
-      const { error } = await auth.signUp({
+      const { data, error } = await auth.signUp({
         email,
         password,
         options: {
@@ -133,7 +141,8 @@ export function createSupabaseAuthService(
       if (error && error.code !== "user_already_exists" && error.code !== "email_exists") {
         return mapAuthError(error, "register")
       }
-      return ok(undefined)
+      const session = error ? null : (data?.session ?? null)
+      return ok({ signedIn: Boolean(session), userId: session ? (data?.user?.id ?? null) : null })
     },
 
     async signIn({ email, password }) {

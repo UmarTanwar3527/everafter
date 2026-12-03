@@ -12,17 +12,36 @@ import {
   resetPasswordSchema,
 } from "@/features/auth/schemas"
 import { getAuthService } from "@/features/auth/service"
+import { notifyWelcome } from "@/features/notifications/service"
 import { fail, ok, validationFailure, type ActionResult } from "@/lib/action-result"
+import { analyticsUserId, trackServerEvent } from "@/lib/analytics/server"
+import { runAfterResponse } from "@/lib/background"
 import { safeRedirectPath } from "@/lib/security/redirects"
 
 /** Server Actions never trust client-side validation: every input is re-validated here. */
 
-export async function registerAction(input: unknown): Promise<ActionResult> {
+/**
+ * Creates the account. When email confirmation is off in Supabase the user is signed in straight
+ * away and `redirectTo` says where to go; otherwise it is null and the user confirms by email.
+ */
+export async function registerAction(
+  input: unknown
+): Promise<ActionResult<{ redirectTo: string | null }>> {
   const parsed = registerSchema.safeParse(input)
   if (!parsed.success) return validationFailure(parsed.error)
 
   const { fullName, email, password } = parsed.data
-  return getAuthService().register({ fullName, email, password })
+  const result = await getAuthService().register({ fullName, email, password })
+  if (!result.ok) return result
+  if (!result.data.signedIn) return ok({ redirectTo: null })
+
+  // Ready to use now: the same welcome as a confirmed sign-up (de-duplicated per account).
+  const userId = result.data.userId
+  if (userId) {
+    runAfterResponse("welcome email", () => notifyWelcome(userId))
+    trackServerEvent("signup_completed", analyticsUserId(userId))
+  }
+  return ok({ redirectTo: DEFAULT_AFTER_SIGN_IN })
 }
 
 /** On success returns a same-site path to continue to (the `next` parameter, sanitised). */

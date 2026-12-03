@@ -80,6 +80,11 @@ async function Overview() {
             detail={`${overview.verifiedContributions} contributions · ${formatINR(overview.refundedVolume)} refunded`}
           />
           <StatCard
+            label="Guest fees collected"
+            value={formatINR(overview.feesCollected)}
+            detail="Convenience fees on verified contributions, before Razorpay's charges"
+          />
+          <StatCard
             label="Pending payments"
             value={overview.pendingPayments}
             detail="Created or authorised, not yet captured"

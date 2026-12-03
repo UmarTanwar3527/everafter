@@ -2,10 +2,11 @@ import "server-only"
 
 import { randomUUID } from "node:crypto"
 
+import { guestFee } from "@/features/contributions/fees"
 import type { StartContributionInput } from "@/features/contributions/schemas"
 import { fail, ok, type ActionResult } from "@/lib/action-result"
 import { formatINR, type Paise } from "@/lib/money"
-import { getPaymentProvider, getWebhookProvider } from "@/lib/payments/config"
+import { getGuestFeeBps, getPaymentProvider, getWebhookProvider } from "@/lib/payments/config"
 import {
   PaymentProviderError,
   type PaymentProvider,
@@ -83,7 +84,12 @@ const UNAVAILABLE = fail(
 export interface Receipt {
   id: string
   status: ContributionStatus
+  /** The gift (what the couple receives). */
   amount: Paise
+  /** The guest's convenience fee. */
+  feeAmount: Paise
+  /** What the guest is charged: amount + feeAmount. */
+  totalAmount: Paise
   refundedAmount: Paise
   guestName: string
   message: string | null
@@ -131,6 +137,8 @@ export async function getReceipt(contributionId: string, token: string): Promise
       ? (data.status as ContributionStatus)
       : "pending",
     amount: Number(data.amount),
+    feeAmount: Number(data.fee_amount),
+    totalAmount: Number(data.amount) + Number(data.fee_amount),
     refundedAmount: Number(data.refunded_amount),
     guestName: data.guest_name,
     message: data.message ?? null,
@@ -254,6 +262,9 @@ export async function startCheckout(
   const client = db()
   const contributionId = randomUUID()
   const token = deriveGuestToken("contribution", contributionId)
+  // The guest pays the gift plus the convenience fee; the couple receives the full gift.
+  const feeAmount = guestFee(input.amount, getGuestFeeBps())
+  const totalAmount = input.amount + feeAmount
 
   const created = await client
     .rpc("create_pending_contribution", {
@@ -266,6 +277,7 @@ export async function startCheckout(
       p_is_anonymous: input.isAnonymous,
       p_access_token_hash: hashToken(token),
       p_is_test: provider.isTestMode,
+      p_fee_amount: feeAmount,
     })
     .maybeSingle()
   if (created.error || !created.data) {
@@ -281,7 +293,7 @@ export async function startCheckout(
   let orderId: string
   try {
     ;({ orderId } = await provider.createOrder({
-      amount: input.amount,
+      amount: totalAmount,
       receipt: contributionId,
       notes: { contribution_id: contributionId, wedding_id: weddingId, item_id: input.itemId },
     }))
@@ -311,7 +323,7 @@ export async function startCheckout(
     sessionFor(provider, {
       contributionId,
       token,
-      amount: input.amount,
+      amount: totalAmount,
       orderId,
       itemTitle,
       guestName: input.guestName,
@@ -345,7 +357,7 @@ export async function resumeCheckout(
     sessionFor(provider, {
       contributionId,
       token,
-      amount: receipt.amount,
+      amount: receipt.totalAmount,
       orderId: receipt.providerOrderId,
       itemTitle: receipt.itemTitle,
       guestName: receipt.guestName,
@@ -651,7 +663,7 @@ export async function simulatePayment(
   if (!receipt || receipt.provider !== "test" || !receipt.providerOrderId) {
     return fail("NOT_FOUND", "We couldn't find that test checkout.")
   }
-  const event = provider.simulateEvent(receipt.providerOrderId, receipt.amount, outcome)
+  const event = provider.simulateEvent(receipt.providerOrderId, receipt.totalAmount, outcome)
   const stored = await recordProviderEvent("test", event, { simulated: true, ...event })
   if (!stored) return ok({ status: receipt.status, effects: [] })
   try {

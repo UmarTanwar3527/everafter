@@ -37,6 +37,7 @@ const props = {
   limits: { min: 10_100, max: 1_000_000 },
   suggestedAmounts: [10_100, 50_100, 100_100, 2_000_100],
   mode: "test" as const,
+  feeBps: 0,
 }
 
 beforeEach(() => vi.clearAllMocks())
@@ -129,6 +130,33 @@ describe("ContributionFlow", () => {
         contributionId: "c1",
       })
     )
+  })
+
+  it("shows the guest convenience fee up front and charges gift + fee", async () => {
+    const user = userEvent.setup()
+    startContributionAction.mockResolvedValue({ ok: false, error: { code: "X", message: "stop" } })
+    render(<ContributionFlow {...props} feeBps={250} />)
+
+    // ₹501 at 2.5% = ₹12.53 → rounded up to ₹13; total ₹514 — shown before the guest goes on.
+    await user.click(screen.getByRole("button", { name: "₹501" }))
+    expect(screen.getByTestId("fee-note")).toHaveTextContent(
+      "A 2.5% convenience fee is added at checkout — you'll pay ₹514 (₹501 + ₹13 fee)"
+    )
+    expect(screen.getByTestId("fee-note")).toHaveTextContent("Rahul & Priya receive your full gift")
+    await user.click(screen.getByRole("button", { name: /continue/i }))
+    await user.type(screen.getByLabelText(/your name/i), "Ananya Iyer")
+    await user.type(screen.getByLabelText(/email address/i), "ananya@example.com")
+    await user.click(screen.getByRole("button", { name: /continue/i }))
+
+    const review = screen.getByRole("region", { name: /review your gift/i })
+    expect(within(review).getByText("Convenience fee (2.5%)")).toBeInTheDocument()
+    expect(within(review).getByText("₹13")).toBeInTheDocument()
+    expect(within(review).getByText("₹514")).toBeInTheDocument()
+    expect(within(review).queryByText("None added by EverAfter")).not.toBeInTheDocument()
+    // The browser sends only the gift; the server works out the fee itself.
+    await user.click(screen.getByRole("button", { name: /pay ₹514 securely/i }))
+    expect(startContributionAction).toHaveBeenCalledWith(expect.objectContaining({ amount: "501" }))
+    expect(startContributionAction.mock.calls[0][0]).not.toHaveProperty("fee")
   })
 
   it("sends simulated checkouts to the simulator", async () => {

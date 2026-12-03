@@ -15,14 +15,14 @@ Legend: 🔴 required before launch · 🟡 strongly recommended · ⚪ optional
 
 Read and confirm (or change) these product decisions. They are already built as described.
 
-| #   | Decision (current behaviour)                                                                                                                          | Where to change it                                                          |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| 1   | Guest contribution limits: **₹101 minimum, ₹5,00,000 maximum** per contribution (couples can narrow them)                                             | `src/config/contributions.ts` + `min/max_contribution` defaults in DB       |
-| 2   | **No platform fee** — the review screen says "Fees: None added by EverAfter". Razorpay's fees are paid by the merchant (you)                          | Review copy in `src/components/contribution/contribution-flow.tsx`          |
-| 3   | "Anonymous" hides the guest's name from **other guests only**; the couple still sees it (the form says so)                                            | —                                                                           |
-| 4   | A payment that arrives after its 30-minute checkout window and takes a dream over target is **kept and flagged** for admin review (not auto-refunded) | Admin → Payments → filter "flagged"; refund manually if your policy says so |
-| 5   | Gifts are held for **7 days** after reservation; guests can extend by 7 days up to **30 days** total                                                  | `RESERVATION_HOLD_DAYS` in `src/features/reservations/schemas.ts`           |
-| 6   | Wedding pages are **hidden from Google** unless the couple ticks "Allow search engines"                                                               | —                                                                           |
+| #   | Decision (current behaviour)                                                                                                                                                                                                                                                                                                             | Where to change it                                                                                    |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| 1   | Guest contribution limits: **₹101 minimum, ₹5,00,000 maximum** per contribution (couples can narrow them)                                                                                                                                                                                                                                | `src/config/contributions.ts` + `min/max_contribution` defaults in DB                                 |
+| 2   | **Guests pay a 2.5% convenience fee** on top of their gift (rounded up to the rupee), shown on the amount and review steps, the receipt and the email. The couple gets the full gift. 2.5% covers Razorpay's standard 2% + 18% GST (≈2.36%, which needs ≈2.42%). International cards (3% + GST) cost more, so raise the fee for a margin | Vercel env var `GUEST_FEE_PERCENT` (0–10, then Redeploy). Admin overview shows "Guest fees collected" |
+| 3   | "Anonymous" hides the guest's name from **other guests only**; the couple still sees it (the form says so)                                                                                                                                                                                                                               | —                                                                                                     |
+| 4   | A payment that arrives after its 30-minute checkout window and takes a dream over target is **kept and flagged** for admin review (not auto-refunded)                                                                                                                                                                                    | Admin → Payments → filter "flagged"; refund manually if your policy says so                           |
+| 5   | Gifts are held for **7 days** after reservation; guests can extend by 7 days up to **30 days** total                                                                                                                                                                                                                                     | `RESERVATION_HOLD_DAYS` in `src/features/reservations/schemas.ts`                                     |
+| 6   | Wedding pages are **hidden from Google** unless the couple ticks "Allow search engines"                                                                                                                                                                                                                                                  | —                                                                                                     |
 
 ---
 
@@ -40,12 +40,14 @@ Read and confirm (or change) these product decisions. They are already built as 
    npx supabase link --project-ref <your-project-ref>
    npx supabase db push
    ```
-   This creates all tables, security rules and functions (15 migrations). **Do not** run `supabase/seed.sql`
+   This creates all tables, security rules and functions (16 migrations). **Do not** run `supabase/seed.sql`
    on staging or production — it contains demo accounts with a public password.
 4. **Authentication → URL Configuration**: Site URL = your domain (e.g. `https://everafter.in`).
    Redirect URLs: `https://everafter.in/auth/confirm` and `https://everafter.in/auth/callback`
    (add the same for your staging URL).
-5. **Authentication → Providers → Email**: Confirm email **ON**, Secure password change **ON**,
+5. **Authentication → Sign In / Providers → Email**: **Confirm email OFF** if new users should start
+   immediately after signing up (they're signed in and go straight to their dashboard), or **ON** if they
+   must confirm their email first. The app supports both. Also: Secure password change **ON**,
    minimum password length **8**, password requirements **letters and digits**, **Leaked password protection ON**.
 6. **Authentication → Email Templates**: for each of _Confirm signup_, _Reset password_, _Change email address_,
    _Magic link_, paste the HTML from `supabase/templates/` (`confirmation.html`, `recovery.html`,

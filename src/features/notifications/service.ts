@@ -156,7 +156,7 @@ async function loadContribution(db: Db, contributionId: string) {
   const { data, error } = await db
     .from("contributions")
     .select(
-      "id, guest_name, guest_email, amount, refunded_amount, message, is_anonymous, is_test, wishlist_item_id, wedding_id, wishlist_items(title, item_type, target_amount, product_price), weddings(slug, partner_one_name, partner_two_name)"
+      "id, guest_name, guest_email, amount, fee_amount, refunded_amount, message, is_anonymous, is_test, wishlist_item_id, wedding_id, wishlist_items(title, item_type, target_amount, product_price), weddings(slug, partner_one_name, partner_two_name)"
     )
     .eq("id", contributionId)
     .maybeSingle()
@@ -211,6 +211,9 @@ export async function notifyContributionPaid(contributionId: string): Promise<vo
         coupleNames: names,
         itemTitle: item.title,
         amount,
+        fee:
+          Number(contribution.fee_amount) > 0 ? formatINR(Number(contribution.fee_amount)) : null,
+        total: formatINR(Number(contribution.amount) + Number(contribution.fee_amount)),
         message: contribution.message,
         isAnonymous: contribution.is_anonymous,
         isTest: contribution.is_test,
@@ -277,6 +280,8 @@ export async function notifyRefundProcessed(
   const contribution = await loadContribution(db, contributionId)
   if (!contribution?.wishlist_items || !contribution.weddings) return
   const amount = formatINR(refundAmount)
+  // The couple only ever sees the gift; a refund beyond it is the guest's fee coming back.
+  const giftRefund = formatINR(Math.min(refundAmount, Number(contribution.amount)))
   const names = coupleNames({
     partnerOneName: contribution.weddings.partner_one_name,
     partnerTwoName: contribution.weddings.partner_two_name,
@@ -300,7 +305,7 @@ export async function notifyRefundProcessed(
     notifyMembersInApp(db, contribution.wedding_id, members, {
       type: "contribution_refunded",
       dedupeKey: `refund:${refundId}`,
-      title: `${amount} refunded to ${contribution.guest_name}`,
+      title: `${giftRefund} refunded to ${contribution.guest_name}`,
       body: `From their contribution to ${contribution.wishlist_items.title}.`,
     }),
     emailMembers(
@@ -314,7 +319,7 @@ export async function notifyRefundProcessed(
           recipientName: member.firstName,
           guestName: contribution.guest_name,
           itemTitle: contribution.wishlist_items?.title ?? "your dream",
-          refundAmount: amount,
+          refundAmount: giftRefund,
           dashboardUrl: appUrl("/dashboard/contributions"),
         })
     ),

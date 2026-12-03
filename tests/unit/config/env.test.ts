@@ -125,3 +125,18 @@ describe("guest link and scheduler secrets", () => {
     expect(() => parseServerEnv({ CRON_SECRET: "short" })).toThrow(/at least 16/)
   })
 })
+
+describe("guest convenience fee setting", () => {
+  it("defaults to 2.5% and accepts 0–10", () => {
+    expect(parseServerEnv({}).GUEST_FEE_PERCENT).toBe(2.5)
+    expect(parseServerEnv({ GUEST_FEE_PERCENT: "" }).GUEST_FEE_PERCENT).toBe(2.5)
+    expect(parseServerEnv({ GUEST_FEE_PERCENT: "3" }).GUEST_FEE_PERCENT).toBe(3)
+    expect(parseServerEnv({ GUEST_FEE_PERCENT: "0" }).GUEST_FEE_PERCENT).toBe(0)
+  })
+
+  it("rejects values that aren't a sensible percentage", () => {
+    expect(() => parseServerEnv({ GUEST_FEE_PERCENT: "abc" })).toThrow(/GUEST_FEE_PERCENT/)
+    expect(() => parseServerEnv({ GUEST_FEE_PERCENT: "-1" })).toThrow(/negative/)
+    expect(() => parseServerEnv({ GUEST_FEE_PERCENT: "25" })).toThrow(/at most 10/)
+  })
+})

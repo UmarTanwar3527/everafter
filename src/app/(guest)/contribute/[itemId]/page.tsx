@@ -16,7 +16,7 @@ import {
   type ContributionClosedReason,
 } from "@/features/weddings/public-queries"
 import { coupleNames, publicWeddingPath } from "@/features/weddings/types"
-import { getPaymentMode } from "@/lib/payments/config"
+import { getGuestFeeBps, getPaymentMode } from "@/lib/payments/config"
 
 export const metadata: Metadata = { title: "Contribute" }
 
@@ -105,6 +105,7 @@ async function Contribute({ params }: { params: PageProps<"/contribute/[itemId]"
               limits={{ min: limits.min, max: limits.max }}
               suggestedAmounts={item.suggestedAmounts}
               mode={mode}
+              feeBps={getGuestFeeBps()}
             />
           )}
         </div>

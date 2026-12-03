@@ -14,7 +14,9 @@ vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => fake.d
 
 const secrets = { keyId: "rzp_test_abcdef123456", keySecret: "ks", webhookSecret: "ws" }
 let provider: PaymentProvider | null = null
+let feeBps = 0
 vi.mock("@/lib/payments/config", () => ({
+  getGuestFeeBps: () => feeBps,
   getPaymentProvider: () => provider,
   getWebhookProvider: () => new RazorpayProvider(secrets),
 }))
@@ -50,6 +52,7 @@ const receiptRow = (overrides: Record<string, unknown> = {}) => ({
   id: CONTRIBUTION,
   status: "pending",
   amount: 501000,
+  fee_amount: 0,
   refunded_amount: 0,
   guest_name: "Ananya",
   message: null,
@@ -74,9 +77,38 @@ const receiptRow = (overrides: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   fake = createFakeDb()
   provider = razorpayStub()
+  feeBps = 0
 })
 
 describe("startCheckout", () => {
+  it("charges the gift plus the guest's convenience fee, computed on the server", async () => {
+    feeBps = 250
+    const createOrder = vi.fn(async () => ({ orderId: "order_9A33XWu170gUtm" }))
+    provider = razorpayStub({ createOrder })
+    fake = createFakeDb({
+      rpc: (name) =>
+        name === "create_pending_contribution"
+          ? {
+              data: {
+                outcome: "created",
+                contribution_id: null,
+                wedding_id: WEDDING,
+                expires_at: "x",
+                min_amount: 10100,
+                max_amount: 900000,
+              },
+            }
+          : { data: "payment-id" },
+    })
+    const result = await service.startCheckout(input, "Dream Vacation")
+    if (!result.ok) throw new Error(result.error.message)
+    // ₹5,010 at 2.5% = ₹125.25 → ₹126; the order is for ₹5,136, the couple's gift stays ₹5,010.
+    expect(fake.rpcCalls[0].args).toMatchObject({ p_amount: 501_000, p_fee_amount: 12_600 })
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 513_600 }))
+    expect(result.data.amount).toBe(513_600)
+    expect(result.data.checkout).toMatchObject({ kind: "razorpay", amount: 513_600 })
+  })
+
   it("is unavailable when payments are switched off", async () => {
     provider = null
     const result = await service.startCheckout(input, "Dream Vacation")

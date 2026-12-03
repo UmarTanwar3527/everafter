@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const registerAction = vi.fn()
+const replace = vi.fn()
+const refresh = vi.fn()
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh }) }))
 vi.mock("@/features/auth/actions", () => ({
   registerAction: (input: unknown) => registerAction(input),
 }))
@@ -73,8 +76,21 @@ describe("RegisterForm", () => {
     expect(screen.getByLabelText(/^email/i)).toHaveAttribute("aria-invalid", "true")
   })
 
+  it("goes straight into the app when the account is ready immediately", async () => {
+    registerAction.mockResolvedValue({ ok: true, data: { redirectTo: "/dashboard" } })
+    const user = userEvent.setup()
+    render(<RegisterForm />)
+
+    await fillValidForm(user)
+    await user.click(screen.getByRole("button", { name: /create account/i }))
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"))
+    expect(refresh).toHaveBeenCalled()
+    expect(screen.queryByText("Check your inbox")).not.toBeInTheDocument()
+  })
+
   it("confirms by email once the account is created", async () => {
-    registerAction.mockResolvedValue({ ok: true, data: undefined })
+    registerAction.mockResolvedValue({ ok: true, data: { redirectTo: null } })
     const user = userEvent.setup()
     render(<RegisterForm />)
 

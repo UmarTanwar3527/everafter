@@ -1,9 +1,62 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const signIn = vi.fn()
-vi.mock("@/features/auth/service", () => ({ getAuthService: () => ({ signIn }) }))
+const register = vi.fn()
+vi.mock("@/features/auth/service", () => ({ getAuthService: () => ({ signIn, register }) }))
+const notifyWelcome = vi.fn()
+vi.mock("@/features/notifications/service", () => ({ notifyWelcome }))
+const trackServerEvent = vi.fn()
+vi.mock("@/lib/analytics/server", () => ({
+  trackServerEvent,
+  analyticsUserId: (id: string) => `u_${id}`,
+}))
+vi.mock("@/lib/background", () => ({
+  runAfterResponse: (_label: string, task: () => unknown) => task(),
+}))
 
-const { loginAction } = await import("@/features/auth/actions")
+const { loginAction, registerAction } = await import("@/features/auth/actions")
+
+describe("registerAction", () => {
+  const details = {
+    fullName: "Priya Sharma",
+    email: "Priya@Example.com",
+    password: "wedding2027",
+    confirmPassword: "wedding2027",
+  }
+  beforeEach(() => {
+    register.mockReset()
+    notifyWelcome.mockReset()
+    trackServerEvent.mockReset()
+  })
+
+  it("asks for email confirmation when the account isn't signed in yet", async () => {
+    register.mockResolvedValue({ ok: true, data: { signedIn: false, userId: null } })
+    expect(await registerAction(details)).toEqual({ ok: true, data: { redirectTo: null } })
+    expect(register).toHaveBeenCalledWith({
+      fullName: "Priya Sharma",
+      email: "priya@example.com",
+      password: "wedding2027",
+    })
+    expect(notifyWelcome).not.toHaveBeenCalled()
+  })
+
+  it("sends a ready-to-use account straight to the dashboard with a welcome", async () => {
+    register.mockResolvedValue({ ok: true, data: { signedIn: true, userId: "user-1" } })
+    expect(await registerAction(details)).toEqual({ ok: true, data: { redirectTo: "/dashboard" } })
+    expect(notifyWelcome).toHaveBeenCalledWith("user-1")
+    expect(trackServerEvent).toHaveBeenCalledWith("signup_completed", "u_user-1")
+  })
+
+  it("passes failures through and never calls the service with invalid input", async () => {
+    expect(await registerAction({ ...details, email: "nope" })).toMatchObject({ ok: false })
+    expect(register).not.toHaveBeenCalled()
+    register.mockResolvedValue({ ok: false, error: { code: "RATE_LIMITED", message: "Slow down" } })
+    expect(await registerAction(details)).toMatchObject({
+      ok: false,
+      error: { code: "RATE_LIMITED" },
+    })
+  })
+})
 
 const credentials = { email: "Priya@Example.com", password: "secret123" }
 

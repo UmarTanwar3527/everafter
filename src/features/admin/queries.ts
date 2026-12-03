@@ -50,6 +50,8 @@ export interface AdminOverview {
   openReports: number
   failedWebhooks: number
   failedEmails: number
+  /** Guest convenience fees on verified (non-test) contributions, before Razorpay's charges. */
+  feesCollected: Paise
 }
 
 export async function getAdminOverview(): Promise<AdminOverview> {
@@ -72,6 +74,7 @@ export async function getAdminOverview(): Promise<AdminOverview> {
     openReports: data.open_reports,
     failedWebhooks: data.failed_webhooks,
     failedEmails: data.failed_emails,
+    feesCollected: Number(data.fees_collected),
   }
 }
 

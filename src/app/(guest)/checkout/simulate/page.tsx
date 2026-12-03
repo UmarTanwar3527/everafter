@@ -49,8 +49,8 @@ async function Simulate({
         </Badge>
         <h1 className="font-heading text-3xl">Test checkout</h1>
         <p className="text-muted-foreground">
-          {formatINR(receipt.amount)} towards {receipt.itemTitle} for {coupleNames(receipt)}. No
-          money moves. Choose what the &ldquo;bank&rdquo; should report.
+          {formatINR(receipt.totalAmount)} towards {receipt.itemTitle} for {coupleNames(receipt)}.
+          No money moves. Choose what the &ldquo;bank&rdquo; should report.
         </p>
       </div>
       <SimulatedCheckout

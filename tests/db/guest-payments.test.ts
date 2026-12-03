@@ -665,3 +665,160 @@ describe("receipts and status", () => {
     })
   })
 })
+
+describe("guest convenience fee", () => {
+  const CREATE_WITH_FEE = `select * from public.create_pending_contribution($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
+
+  async function checkoutWithFee(tx: Tx, amount: number, fee: number, orderId: string) {
+    const { rows } = await tx
+      .as(service)
+      .query<Created>(CREATE_WITH_FEE, [
+        randomUUID(),
+        dreamVacation,
+        amount,
+        "Fee Guest",
+        "fee@example.com",
+        null,
+        false,
+        hash(orderId),
+        true,
+        fee,
+      ])
+    expect(rows[0].outcome).toBe("created")
+    const id = rows[0].contribution_id as string
+    await tx.as(service).query(ATTACH, [id, "razorpay", orderId, true])
+    return id
+  }
+
+  const refund = (tx: Tx, orderId: string, refundId: string, amount: number) =>
+    tx
+      .as(service)
+      .query(REFUND, [
+        "razorpay",
+        `pay_${orderId}`,
+        refundId,
+        amount,
+        "processed",
+        "Guest request",
+        seed.admin,
+        "admin",
+        null,
+      ])
+      .then((result) => result.rows[0])
+
+  const amounts = (tx: Tx, id: string) =>
+    tx
+      .sql(
+        `select c.amount, c.fee_amount, c.refunded_amount, c.status as contribution_status,
+                p.amount as charged, p.status as payment_status
+           from public.contributions c join public.payments p on p.contribution_id = c.id
+          where c.id = $1`,
+        [id]
+      )
+      .then((result) => result.rows[0])
+
+  it("charges gift + fee, accepts only that amount, and counts only the gift", async () => {
+    await transaction(async (tx) => {
+      const id = await checkoutWithFee(tx, 501000, 12600, "order_fee")
+      expect(await amounts(tx, id)).toMatchObject({
+        amount: "501000",
+        fee_amount: "12600",
+        charged: "513600",
+      })
+      // The provider must report the full charge; the gift alone is a mismatch.
+      expect((await pay(tx, "order_fee", "captured", 501000)).outcome).toBe("amount_mismatch")
+      expect(await pay(tx, "order_fee", "captured", 513600)).toMatchObject({
+        outcome: "applied",
+        contribution_status: "paid",
+      })
+      // Dream Vacation: ₹1,00,000 target, ₹2,501 verified in the seed + this ₹5,010 gift (not the fee).
+      const { rows } = await tx.as(anon).query(LIMITS, [dreamVacation])
+      expect(rows[0].max_amount).toBe(String(10_000_000 - 250_100 - 501_000))
+    })
+  })
+
+  it("refunds the gift first, then the fee, never more than was charged", async () => {
+    await transaction(async (tx) => {
+      const id = await checkoutWithFee(tx, 501000, 12600, "order_fee_refund")
+      await pay(tx, "order_fee_refund", "captured", 513600)
+
+      await refund(tx, "order_fee_refund", "rfnd_f1", 100000)
+      expect(await amounts(tx, id)).toMatchObject({
+        refunded_amount: "100000",
+        contribution_status: "partially_refunded",
+        payment_status: "partially_refunded",
+      })
+      await refund(tx, "order_fee_refund", "rfnd_f2", 401000)
+      expect(await amounts(tx, id)).toMatchObject({
+        refunded_amount: "501000",
+        contribution_status: "refunded",
+        payment_status: "partially_refunded",
+      })
+      expect(await refund(tx, "order_fee_refund", "rfnd_f3", 12600)).toMatchObject({
+        outcome: "applied",
+        refunded_total: "513600",
+      })
+      expect(await amounts(tx, id)).toMatchObject({
+        refunded_amount: "501000",
+        contribution_status: "refunded",
+        payment_status: "refunded",
+      })
+      expect((await refund(tx, "order_fee_refund", "rfnd_f4", 1)).outcome).toBe("exceeds_payment")
+    })
+  })
+
+  it("rejects invalid fees and never lets a fee change afterwards", async () => {
+    await transaction(async (tx) => {
+      const args = (fee: number | null) => [
+        randomUUID(),
+        dreamVacation,
+        501000,
+        "Fee Guest",
+        "fee@example.com",
+        null,
+        false,
+        null,
+        true,
+        fee,
+      ]
+      expect((await tx.as(service).fails(CREATE_WITH_FEE, args(-1))).code).toBe(
+        PG.invalidParameterValue
+      )
+      expect((await tx.as(service).fails(CREATE_WITH_FEE, args(501001))).code).toBe(
+        PG.invalidParameterValue
+      )
+      expect((await tx.as(service).fails(CREATE_WITH_FEE, args(null))).code).toBe(
+        PG.invalidParameterValue
+      )
+
+      const id = await checkoutWithFee(tx, 501000, 12600, "order_fee_fixed")
+      expect(
+        (
+          await tx
+            .as(service)
+            .fails("update public.contributions set fee_amount = 0 where id = $1", [id])
+        ).code
+      ).toBe(PG.insufficientPrivilege)
+    })
+  })
+
+  it("shows the fee on the guest's receipt but not to the couple", async () => {
+    await transaction(async (tx) => {
+      const id = await checkoutWithFee(tx, 501000, 12600, "order_fee_receipt")
+      const receipt = await tx
+        .as(service)
+        .query("select * from public.get_contribution_receipt($1, $2)", [
+          id,
+          hash("order_fee_receipt"),
+        ])
+      expect(receipt.rows[0]).toMatchObject({ amount: "501000", fee_amount: "12600" })
+      expect(
+        (
+          await tx
+            .as(rahul)
+            .fails("select fee_amount from public.contributions where id = $1", [id])
+        ).code
+      ).toBe(PG.insufficientPrivilege)
+    })
+  })
+})

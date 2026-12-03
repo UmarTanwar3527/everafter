@@ -33,6 +33,7 @@ import {
 } from "@/features/contributions/schemas"
 import { track } from "@/lib/analytics/client"
 import { formatINR, PAISE_PER_RUPEE, type Paise } from "@/lib/money"
+import { formatFeePercent, guestFee } from "@/features/contributions/fees"
 import type { CheckoutSession } from "@/lib/payments/payment-service"
 import { parseRupees } from "@/lib/validation/rupees"
 
@@ -48,6 +49,8 @@ export interface ContributionFlowProps {
   limits: { min: Paise; max: Paise }
   suggestedAmounts: Paise[]
   mode: "simulated" | "test" | "live"
+  /** Guest convenience fee in basis points (250 = 2.5%); 0 = none. The server computes the charge. */
+  feeBps: number
 }
 
 type Step = "amount" | "details" | "review"
@@ -73,6 +76,7 @@ export function ContributionFlow({
   limits,
   suggestedAmounts,
   mode,
+  feeBps,
 }: ContributionFlowProps) {
   const router = useRouter()
   const [step, setStep] = useState<Step>("amount")
@@ -99,6 +103,9 @@ export function ContributionFlow({
   const isAnonymous = useWatch({ control: form.control, name: "isAnonymous" }) ?? false
   const amountRupees = parseRupees(amountText ?? "")
   const amount = amountRupees === null ? null : amountRupees * PAISE_PER_RUPEE
+  const fee = amount === null ? null : guestFee(amount, feeBps)
+  const total = amount === null || fee === null ? null : amount + fee
+  const feeNote = `This small fee covers secure payment processing and keeps EverAfter running — ${wedding.names} receive your full gift.`
   const chips = suggestedAmounts.filter((value) => value >= limits.min && value <= limits.max)
   const testMode = mode !== "live"
 
@@ -333,6 +340,15 @@ export function ContributionFlow({
               </div>
             )}
           </FormField>
+          {feeBps > 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="fee-note">
+              A {formatFeePercent(feeBps)} convenience fee is added at checkout
+              {amount !== null && fee !== null && total !== null
+                ? ` — you'll pay ${formatINR(total)} (${formatINR(amount)} + ${formatINR(fee)} fee)`
+                : ""}
+              . {feeNote}
+            </p>
+          ) : null}
         </fieldset>
       ) : null}
 
@@ -408,14 +424,22 @@ export function ContributionFlow({
               label="Your contribution"
               value={amount !== null ? formatINR(amount) : "—"}
             />
-            <ReviewRow label="Fees" value="None added by EverAfter" />
-            <ReviewRow label="Total" value={amount !== null ? formatINR(amount) : "—"} emphasis />
+            {feeBps > 0 ? (
+              <ReviewRow
+                label={`Convenience fee (${formatFeePercent(feeBps)})`}
+                value={fee !== null ? formatINR(fee) : "—"}
+              />
+            ) : (
+              <ReviewRow label="Fees" value="None added by EverAfter" />
+            )}
+            <ReviewRow label="Total" value={total !== null ? formatINR(total) : "—"} emphasis />
           </dl>
           {paymentNote ? (
             <Alert variant="warning" title="Payment not completed">
               {paymentNote}
             </Alert>
           ) : null}
+          {feeBps > 0 ? <p className="text-sm text-muted-foreground">{feeNote}</p> : null}
           <p className="text-xs leading-relaxed text-muted-foreground">
             You&rsquo;ll pay in Razorpay&rsquo;s secure window — EverAfter never sees your card or
             UPI details. By continuing you agree to our{" "}
@@ -452,7 +476,7 @@ export function ContributionFlow({
               {pending ? null : <LockIcon aria-hidden="true" />}
               {pending
                 ? "Opening secure payment…"
-                : `Pay ${amount !== null ? formatINR(amount) : ""} securely`}
+                : `Pay ${total !== null ? formatINR(total) : ""} securely`}
             </>
           ) : (
             <>

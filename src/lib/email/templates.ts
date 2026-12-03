@@ -77,6 +77,10 @@ export function contributionReceiptEmail(input: {
   coupleNames: string
   itemTitle: string
   amount: string
+  /** The guest's convenience fee, when one was charged. */
+  fee?: string | null
+  /** What the guest paid in total (gift + fee). */
+  total?: string
   message: string | null
   isAnonymous: boolean
   isTest: boolean
@@ -97,6 +101,12 @@ export function contributionReceiptEmail(input: {
         rows: [
           { label: "Dream", value: input.itemTitle },
           { label: "Your contribution", value: input.amount },
+          ...(input.fee
+            ? [
+                { label: "Convenience fee", value: input.fee },
+                { label: "Total paid", value: input.total ?? input.amount },
+              ]
+            : []),
           { label: "For", value: input.coupleNames },
         ],
       },

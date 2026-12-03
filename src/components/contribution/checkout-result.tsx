@@ -78,7 +78,7 @@ function Details({ receipt }: { receipt: Receipt }) {
         <dd className="text-right font-medium">{coupleNames(receipt)}</dd>
       </div>
       <div className="flex justify-between gap-4 py-3">
-        <dt className="text-muted-foreground">Amount</dt>
+        <dt className="text-muted-foreground">Your contribution</dt>
         <dd className="text-right font-semibold">
           {formatINR(
             receipt.status === "pending" || receipt.status === "failed" ? receipt.amount : net
@@ -90,6 +90,20 @@ function Details({ receipt }: { receipt: Receipt }) {
           ) : null}
         </dd>
       </div>
+      {receipt.feeAmount > 0 ? (
+        <>
+          <div className="flex justify-between gap-4 py-3">
+            <dt className="text-muted-foreground">Convenience fee</dt>
+            <dd className="text-right">{formatINR(receipt.feeAmount)}</dd>
+          </div>
+          <div className="flex justify-between gap-4 py-3">
+            <dt className="text-muted-foreground">
+              {receipt.status === "paid" ? "Total paid" : "Total"}
+            </dt>
+            <dd className="text-right font-semibold">{formatINR(receipt.totalAmount)}</dd>
+          </div>
+        </>
+      ) : null}
       {receipt.paidAt ? (
         <div className="flex justify-between gap-4 py-3">
           <dt className="text-muted-foreground">Confirmed</dt>

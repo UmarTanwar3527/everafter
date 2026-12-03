@@ -1,6 +1,7 @@
 import "server-only"
 
 import { getIntegrationStatus, getServerEnv } from "@/config/env"
+import { percentToBps } from "@/features/contributions/fees"
 import type { PaymentProvider } from "@/lib/payments/payment-provider"
 import { RazorpayProvider } from "@/lib/payments/razorpay-provider"
 import { TestPaymentProvider } from "@/lib/payments/test-provider"
@@ -30,6 +31,11 @@ export function getPaymentMode(): PaymentMode {
     default:
       return "disabled"
   }
+}
+
+/** The guest convenience fee in basis points (GUEST_FEE_PERCENT, 2.5% by default). */
+export function getGuestFeeBps(): number {
+  return percentToBps(getServerEnv().GUEST_FEE_PERCENT)
 }
 
 /** Guests can contribute online. */

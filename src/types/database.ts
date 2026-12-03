@@ -81,6 +81,7 @@ export type Database = {
           amount: number
           created_at: string
           expires_at: string
+          fee_amount: number
           flagged_reason: string | null
           guest_email: string
           guest_name: string
@@ -101,6 +102,7 @@ export type Database = {
           amount: number
           created_at?: string
           expires_at?: string
+          fee_amount?: number
           flagged_reason?: string | null
           guest_email: string
           guest_name: string
@@ -120,6 +122,7 @@ export type Database = {
           amount?: number
           created_at?: string
           expires_at?: string
+          fee_amount?: number
           flagged_reason?: string | null
           guest_email?: string
           guest_name?: string
@@ -921,6 +924,7 @@ export type Database = {
           failed_emails: number
           failed_payments: number
           failed_webhooks: number
+          fees_collected: number
           flagged_contributions: number
           open_reports: number
           pending_payments: number
@@ -1070,6 +1074,7 @@ export type Database = {
           p_access_token_hash: string
           p_amount: number
           p_contribution_id: string
+          p_fee_amount?: number
           p_guest_email: string
           p_guest_name: string
           p_is_anonymous: boolean
@@ -1137,6 +1142,7 @@ export type Database = {
           created_at: string
           expires_at: string
           failure_reason: string
+          fee_amount: number
           guest_name: string
           id: string
           is_anonymous: boolean

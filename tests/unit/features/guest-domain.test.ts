@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest"
 
 import { guestItemState } from "@/components/wedding/guest-item-actions"
+import { formatFeePercent, guestFee, percentToBps } from "@/features/contributions/fees"
 import { startContributionSchema } from "@/features/contributions/schemas"
 import { reportSchema } from "@/features/reports/schemas"
 import { reserveSchema } from "@/features/reservations/schemas"
@@ -293,5 +294,34 @@ describe("admin search parameters", () => {
       "?q=a+b&test=1&page=2"
     )
     expect(queryString({})).toBe("")
+  })
+})
+
+describe("guest convenience fee", () => {
+  it("is a percentage of the gift, rounded up to a whole rupee", () => {
+    expect(guestFee(50_100, 250)).toBe(1_300) // ₹501 × 2.5% = ₹12.53 → ₹13
+    expect(guestFee(100_000, 250)).toBe(2_500) // exactly ₹25 stays ₹25
+    expect(guestFee(501_000, 300)).toBe(15_100) // ₹150.30 → ₹151
+    expect(guestFee(50_000_000, 250)).toBe(1_250_000)
+  })
+
+  it("covers Razorpay's standard 2% + 18% GST, which is charged on the whole payment", () => {
+    for (const gift of [10_100, 50_100, 500_100, 50_000_000]) {
+      const total = gift + guestFee(gift, percentToBps(2.5))
+      expect(total - total * 0.0236).toBeGreaterThanOrEqual(gift)
+    }
+  })
+
+  it("is zero when turned off or for invalid input, and capped at 10%", () => {
+    expect(guestFee(50_100, 0)).toBe(0)
+    expect(guestFee(0, 250)).toBe(0)
+    expect(guestFee(12.5, 250)).toBe(0)
+    expect(guestFee(100_000, 5_000)).toBe(10_000)
+  })
+
+  it("formats the rate for guests", () => {
+    expect(formatFeePercent(percentToBps(2.5))).toBe("2.5%")
+    expect(formatFeePercent(percentToBps(3))).toBe("3%")
+    expect(formatFeePercent(percentToBps(2.36))).toBe("2.36%")
   })
 })

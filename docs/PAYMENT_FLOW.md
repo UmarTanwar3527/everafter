@@ -104,7 +104,8 @@ transfers from captured payments). Points to confirm with Razorpay and legal/fin
 - [ ] Platform eligibility for Route (or alternative) for a wedding-gifting use case
 - [ ] Couple onboarding: linked-account creation, KYC documents, bank verification, who owns KYC failures
 - [ ] Collection permissions and payment methods (UPI, cards, netbanking) for this business category
-- [ ] Settlement model: transfer timing, holds, who bears gateway fees, platform fee disclosure to guests
+- [ ] Settlement model: transfer timing and holds. Gateway fees are covered by the guest convenience fee
+      (`GUEST_FEE_PERCENT`, default 2.5%, shown to guests before they pay; see "Guest convenience fee" below)
 - [ ] Refund and chargeback responsibility (platform vs couple), transfer reversals, negative balances
 - [ ] Regulatory: RBI payment aggregator rules, GST on platform fees, tax treatment of gifts, record retention
 - [ ] Terms of service and privacy policy reviewed by counsel (current site versions are drafts)
@@ -144,3 +145,27 @@ initialise in production (Phase 5).
   `payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`, `refund.created`, `refund.processed`, `refund.failed`.
 - The webhook endpoint answers `400` for bad signatures, `200` for duplicates and permanently unprocessable events
   (recorded as `failed` for admin review), `500` only for transient failures (Razorpay retries).
+
+## Guest convenience fee
+
+Guests pay a convenience fee on top of their gift (`GUEST_FEE_PERCENT`, 0–10, default **2.5%**, rounded up to
+the next whole rupee). The couple receives the full gift.
+
+| Record                     | Holds                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `contributions.amount`     | The gift. It counts towards targets and is what couples see                   |
+| `contributions.fee_amount` | The guest's fee (immutable, hidden from couples)                              |
+| `payments.amount`          | What the guest is charged: gift + fee. Provider amounts must match it exactly |
+
+- The **server** computes the fee (`src/features/contributions/fees.ts`); the browser only displays it. The database
+  bounds it (0 ≤ fee ≤ gift) and keeps it immutable.
+- Guests see the fee **before paying**: on the amount step, the review step and the Pay button. It also appears on
+  the receipt page and the receipt email. India's dark-pattern guidelines (CCPA, 2023) prohibit "drip pricing",
+  so keep it visible up front.
+- **Refunds** are applied to the gift first, then the fee. `contributions.refunded_amount` never exceeds the gift,
+  so funding totals stay correct. A full refund of gift + fee is allowed.
+- **Admin → Overview → "Guest fees collected"** sums fees on verified, non-test contributions. These are gross
+  figures, before Razorpay's charges.
+- **Sizing:** Razorpay's standard rate is 2% + 18% GST on that fee (≈2.36%), charged on the whole payment, so
+  covering it needs ≈2.42% of the gift. International cards and EMI (3% + GST) need ≈3.67%. Check your own
+  account's rates in the Razorpay Dashboard. Fee income is likely taxable and may attract GST; confirm with your CA.

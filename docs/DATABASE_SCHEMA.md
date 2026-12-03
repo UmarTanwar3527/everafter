@@ -112,7 +112,7 @@ Check: cash ⇒ target set, no price/URL/reservation; physical ⇒ price set.
 
 `wishlist_item_id` (restrict) · `wedding_id` (derived from the item by trigger, never trusted from input) · `guest_name` (1–80) ·
 `guest_email` (never public) · `amount` (> 0, immutable) · `message` (≤ 500) · `is_anonymous` · `status`
-(`pending` \| `paid` \| `failed` \| `refunded` \| `partially_refunded` \| `expired`) · `refunded_amount` (0 ≤ x ≤ amount) · `is_test` ·
+(`pending` \| `paid` \| `failed` \| `refunded` \| `partially_refunded` \| `expired`) · `fee_amount` (guest convenience fee, 0 ≤ x ≤ amount, immutable, hidden from couples) · `refunded_amount` (0 ≤ x ≤ amount; refunds apply to the gift first) · `is_test` ·
 `expires_at` (default +30 min) · `paid_at` (required for paid/refunded states). No deletes.
 
 ### payments

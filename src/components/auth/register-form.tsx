@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
+import type { Route } from "next"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { LoaderCircleIcon } from "lucide-react"
 import { useForm } from "react-hook-form"
@@ -18,6 +20,7 @@ import { passwordRules, registerSchema, type RegisterInput } from "@/features/au
 const fieldNames = ["fullName", "email", "password", "confirmPassword"] as const
 
 export function RegisterForm() {
+  const router = useRouter()
   const [formError, setFormError] = useState<string | null>(null)
   const [sentTo, setSentTo] = useState<string | null>(null)
 
@@ -38,6 +41,12 @@ export function RegisterForm() {
     if (!result.ok) {
       applyServerFieldErrors(setError, result.error.fields, fieldNames)
       setFormError(result.error.message)
+      return
+    }
+    if (result.data.redirectTo) {
+      // Signed in already (no email confirmation needed): straight into the app.
+      router.replace(result.data.redirectTo as Route)
+      router.refresh()
       return
     }
     setSentTo(values.email)
