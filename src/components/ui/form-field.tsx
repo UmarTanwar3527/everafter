@@ -44,7 +44,7 @@ export function FormField({
   const describedBy = [descriptionId, errorId].filter(Boolean).join(" ") || undefined
 
   return (
-    <div data-slot="form-field" className={cn("grid gap-2", className)}>
+    <div data-slot="form-field" className={cn("grid content-start gap-2", className)}>
       <div className="flex items-center justify-between gap-4">
         <Label htmlFor={id}>
           {label}
