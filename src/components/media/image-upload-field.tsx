@@ -25,7 +25,8 @@ interface ImageUploadFieldProps {
 
 const shapes = {
   cover: "aspect-[16/9]",
-  landscape: "aspect-[4/3]",
+  // Capped near the size guests see it on wishlist cards, so an empty preview doesn't dominate the form.
+  landscape: "aspect-[4/3] w-full max-w-md",
   square: "aspect-square max-w-48",
 } as const
 

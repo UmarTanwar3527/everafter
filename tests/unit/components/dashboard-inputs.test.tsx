@@ -98,5 +98,10 @@ describe("OnboardingProgress", () => {
     )
     expect(screen.queryByRole("link", { name: /preview/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("link", { name: /publish/i })).not.toBeInTheDocument()
+    // Seven bars, so "Step 4 of 7" is the fourth; the account step is done and not a link.
+    expect(screen.getAllByRole("listitem")).toHaveLength(7)
+    expect(screen.getAllByRole("listitem")[3]).toHaveAttribute("aria-current", "step")
+    expect(screen.getByText(/account \(completed\)/i)).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /account/i })).not.toBeInTheDocument()
   })
 })

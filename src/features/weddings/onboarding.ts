@@ -6,7 +6,7 @@ import type { Route } from "next"
  */
 
 export const ONBOARDING_STEPS = [
-  { step: 1, key: "account", title: "Your account", path: null },
+  { step: 1, key: "account", title: "Account", path: null },
   { step: 2, key: "couple", title: "About you two", path: "/onboarding/couple" },
   { step: 3, key: "details", title: "Wedding details", path: "/onboarding/details" },
   { step: 4, key: "customise", title: "Make it yours", path: "/onboarding/customise" },

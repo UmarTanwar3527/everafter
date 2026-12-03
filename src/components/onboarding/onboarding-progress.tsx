@@ -5,8 +5,9 @@ import { CheckIcon } from "lucide-react"
 import { LAST_ONBOARDING_STEP, ONBOARDING_STEPS, canOpenStep } from "@/features/weddings/onboarding"
 
 /**
- * Step indicator for onboarding. Unlocked steps are links so couples can go back and edit; the
- * current step is marked with aria-current.
+ * Step indicator for onboarding: all seven steps, so "Step 4 of 7" lines up with the fourth bar.
+ * Step 1 (the account) is always done by the time onboarding shows. Unlocked steps are links so
+ * couples can go back and edit; the current step is marked with aria-current.
  */
 export function OnboardingProgress({
   current,
@@ -15,15 +16,13 @@ export function OnboardingProgress({
   current: number
   furthest: number | null
 }) {
-  const steps = ONBOARDING_STEPS.filter((step) => step.path !== null)
-
   return (
     <nav aria-label="Setup progress" className="mb-10">
       <p className="mb-4 text-sm font-medium text-muted-foreground">
         Step {current} of {LAST_ONBOARDING_STEP}
       </p>
-      <ol className="grid grid-cols-6 gap-2">
-        {steps.map((step) => {
+      <ol className="grid grid-cols-7 gap-1.5 sm:gap-2">
+        {ONBOARDING_STEPS.map((step) => {
           const isCurrent = step.step === current
           const done = !isCurrent && step.step < Math.max(current, furthest ?? 0)
           const reachable = canOpenStep(step.step, furthest) && !isCurrent
@@ -38,11 +37,13 @@ export function OnboardingProgress({
           const label = (
             <span
               className={cn(
-                "mt-2 hidden items-center gap-1 text-xs sm:flex",
+                "mt-2 hidden items-start gap-1 text-xs leading-snug sm:flex",
                 isCurrent ? "font-medium text-foreground" : "text-muted-foreground"
               )}
             >
-              {done ? <CheckIcon className="size-3 text-success" aria-hidden="true" /> : null}
+              {done ? (
+                <CheckIcon className="mt-0.5 size-3 shrink-0 text-success" aria-hidden="true" />
+              ) : null}
               {step.title}
             </span>
           )
