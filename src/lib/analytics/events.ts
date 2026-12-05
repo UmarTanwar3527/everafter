@@ -20,6 +20,8 @@ export const ANALYTICS_EVENTS = [
   "gift_reserved",
   "gift_marked_purchased",
   "wedding_link_shared",
+  "member_invited",
+  "invitation_accepted",
 ] as const
 
 export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[number]

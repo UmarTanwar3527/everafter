@@ -105,6 +105,25 @@ signature, ≤ 4 MiB, 40 uploads/hour per user. Stored under `weddings/<id>/` (o
 Public page: `GET /w/[slug]` renders the published page via `get_public_wedding` / `get_public_wishlist` (anonymous client).
 The JSON endpoint `GET /api/weddings/[slug]` remains planned for Phase 4.
 
+## 2a. Wedding team — built (5 December 2026)
+
+Server Actions in `src/features/members/actions.ts`; rules in `service.ts`; schema in `schemas.ts`. The wedding always comes
+from the session. Invitation links are `/invite/<token>`, where the token is HMAC(`APP_SECRET`, `invitation:<id>`); only its
+SHA-256 is stored.
+
+| Action                   | Input                                    | Success                                                                        | Notable failures                                                                                                                |
+| ------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `inviteMemberAction`     | `{ email, role: "partner" \| "editor" }` | `{ url, expiresAt, emailed }` — `emailed` is false when email isn't configured | `FORBIDDEN` (not the owner), `CONFLICT` (already a member — `fields.email`; 10-person limit), `RATE_LIMITED` (20/hour per user) |
+| `revokeInvitationAction` | invitation id                            | `ok`                                                                           | `FORBIDDEN`, `CONFLICT` (already accepted/cancelled), `NOT_FOUND`                                                               |
+| `removeMemberAction`     | member id                                | `ok`                                                                           | `FORBIDDEN` (not the owner), `NOT_FOUND` (incl. the owner's own row)                                                            |
+| `leaveWeddingAction`     | —                                        | `{ next: "/dashboard" }`                                                       | `FORBIDDEN` (the owner can't leave)                                                                                             |
+| `acceptInvitationAction` | link token                               | `{ next: "/dashboard" }` — the dashboard switches to that wedding              | `FORBIDDEN` (`wrong_account`, suspended), `CONFLICT` (expired, cancelled, used), `NOT_FOUND`                                    |
+| `switchWeddingAction`    | wedding id                               | `ok` — remembered in the `everafter_wedding` cookie                            | `NOT_FOUND` (not a member)                                                                                                      |
+
+The `everafter_wedding` cookie (HttpOnly, SameSite=Lax) is only a preference: the dashboard picks from the user's own
+memberships and falls back to the one with the most rights. `registerAction(input, next?)` now accepts a sanitised `next`
+(used to return to an invitation after sign-up and after email confirmation).
+
 ## 3. Wishlist — built (Phase 3)
 
 Server Actions in `src/features/wishlist/actions.ts`; schemas in `src/features/wishlist/schemas.ts`.

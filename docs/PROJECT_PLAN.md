@@ -114,6 +114,15 @@ Couples publish a personalised wedding page with **cash dreams** (group-funded) 
 - [x] Deployment configuration (`vercel.json` cron, env validation), `MANUAL_SETUP.md`, QA report
 - [ ] **Hosted end-to-end run and launch checklist** — _owner: client (`MANUAL_SETUP.md`)_
 
+### Additions built while waiting on launch accounts (5 December 2026)
+
+- [x] Partner and editor invitations (email + copyable link, 7-day links bound to the invited email, cancel, remove, leave)
+- [x] Wedding switcher for people in several weddings
+- [x] Pagination of the couple's contributions (50 per page)
+- [x] Admin contributions search by partial guest email
+- [x] Automatic retries for suspension/restoration emails
+- [ ] **Invitation journey on a hosted project** — _blocked: no project_ · [ ] Product sign-off on invitation defaults
+
 ## 3. Milestones
 
 | Milestone              | Phases | Outcome                                                          |

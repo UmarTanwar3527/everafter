@@ -16,6 +16,8 @@ const protectedRoutes = [
   "/dashboard/settings",
   "/dashboard/settings/privacy",
   "/dashboard/notifications",
+  "/dashboard/people",
+  "/dashboard/contributions?page=2",
   "/onboarding",
   "/onboarding/couple",
   "/onboarding/details",
@@ -52,6 +54,20 @@ test.describe("public wedding pages", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "We couldn't find that page" })
     ).toBeVisible()
+  })
+})
+
+test.describe("wedding page invitations", () => {
+  test("an invitation link explains that invitations open once sign-in is connected", async ({
+    page,
+  }) => {
+    const response = await page.goto(`/invite/${"a".repeat(43)}`)
+    expect(response?.ok()).toBe(true)
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Invitations open soon" })
+    ).toBeVisible()
+    await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/)
+    await expect(page.locator('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer")
   })
 })
 

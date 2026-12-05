@@ -635,6 +635,77 @@ export type Database = {
           },
         ]
       }
+      wedding_invitations: {
+        Row: {
+          accepted_at: string | null
+          accepted_by: string | null
+          created_at: string
+          email: string
+          expires_at: string
+          id: string
+          invited_by: string | null
+          revoked_at: string | null
+          role: string
+          status: string
+          token_hash: string
+          updated_at: string
+          wedding_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          created_at?: string
+          email: string
+          expires_at: string
+          id?: string
+          invited_by?: string | null
+          revoked_at?: string | null
+          role: string
+          status?: string
+          token_hash: string
+          updated_at?: string
+          wedding_id: string
+        }
+        Update: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          created_at?: string
+          email?: string
+          expires_at?: string
+          id?: string
+          invited_by?: string | null
+          revoked_at?: string | null
+          role?: string
+          status?: string
+          token_hash?: string
+          updated_at?: string
+          wedding_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wedding_invitations_accepted_by_fkey"
+            columns: ["accepted_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wedding_invitations_invited_by_fkey"
+            columns: ["invited_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wedding_invitations_wedding_id_fkey"
+            columns: ["wedding_id"]
+            isOneToOne: false
+            referencedRelation: "weddings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       wedding_members: {
         Row: {
           created_at: string
@@ -907,6 +978,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_wedding_invitation: {
+        Args: { p_token_hash: string }
+        Returns: {
+          invitation_id: string
+          outcome: string
+          role: string
+          wedding_id: string
+        }[]
+      }
       act_on_reservation: {
         Args: { p_action: string; p_token_hash: string }
         Returns: {
@@ -1089,6 +1169,20 @@ export type Database = {
           min_amount: number
           outcome: string
           wedding_id: string
+        }[]
+      }
+      create_wedding_invitation: {
+        Args: {
+          p_email: string
+          p_invitation_id: string
+          p_role: string
+          p_token_hash: string
+          p_wedding_id: string
+        }
+        Returns: {
+          expires_at: string
+          invitation_id: string
+          outcome: string
         }[]
       }
       expire_stale_records: {
@@ -1329,6 +1423,20 @@ export type Database = {
           occurred_at: string
         }[]
       }
+      get_wedding_invitation: {
+        Args: { p_token_hash: string }
+        Returns: {
+          email: string
+          expires_at: string
+          id: string
+          inviter_name: string
+          partner_one_name: string
+          partner_two_name: string
+          role: string
+          status: string
+          wedding_id: string
+        }[]
+      }
       get_wedding_preview: {
         Args: { p_wedding_id: string }
         Returns: {
@@ -1467,6 +1575,7 @@ export type Database = {
         Args: { p_item_ids: string[]; p_wedding_id: string }
         Returns: number
       }
+      revoke_wedding_invitation: { Args: { p_invitation_id: string }; Returns: string }
       submit_wedding_report: {
         Args: { p_description: string; p_reason: string; p_reporter_email: string; p_slug: string }
         Returns: string

@@ -13,6 +13,7 @@ import {
   SettingsIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  UsersIcon,
   type LucideIcon,
 } from "lucide-react"
 
@@ -32,6 +33,7 @@ export const dashboardNav: DashboardNavItem[] = [
   { label: "Contributions", href: "/dashboard/contributions", icon: HandCoinsIcon },
   { label: "Gifts", href: "/dashboard/gifts", icon: GiftIcon },
   { label: "Privacy", href: "/dashboard/settings/privacy", icon: ShieldCheckIcon },
+  { label: "People", href: "/dashboard/people", icon: UsersIcon },
   { label: "Settings", href: "/dashboard/settings", icon: SettingsIcon },
 ]
 

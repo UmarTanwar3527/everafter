@@ -18,7 +18,7 @@ export function createSecretToken(): string {
   return randomBytes(32).toString("base64url")
 }
 
-export type GuestTokenPurpose = "contribution" | "reservation"
+export type GuestTokenPurpose = "contribution" | "reservation" | "invitation"
 
 /**
  * The secret token in a guest's link, derived from the record id with APP_SECRET (HMAC-SHA256,

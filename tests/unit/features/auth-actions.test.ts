@@ -36,8 +36,27 @@ describe("registerAction", () => {
       fullName: "Priya Sharma",
       email: "priya@example.com",
       password: "wedding2027",
+      next: "/dashboard",
     })
     expect(notifyWelcome).not.toHaveBeenCalled()
+  })
+
+  it("continues to a safe `next` page, such as a wedding invitation", async () => {
+    register.mockResolvedValue({ ok: true, data: { signedIn: true, userId: "user-1" } })
+    expect(await registerAction(details, "/invite/abc")).toEqual({
+      ok: true,
+      data: { redirectTo: "/invite/abc" },
+    })
+    expect(register).toHaveBeenCalledWith(expect.objectContaining({ next: "/invite/abc" }))
+  })
+
+  it("ignores an unsafe `next` and uses the dashboard", async () => {
+    register.mockResolvedValue({ ok: true, data: { signedIn: true, userId: "user-1" } })
+    expect(await registerAction(details, "//evil.example")).toEqual({
+      ok: true,
+      data: { redirectTo: "/dashboard" },
+    })
+    expect(register).toHaveBeenCalledWith(expect.objectContaining({ next: "/dashboard" }))
   })
 
   it("sends a ready-to-use account straight to the dashboard with a welcome", async () => {

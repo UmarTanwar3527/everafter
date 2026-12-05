@@ -362,6 +362,46 @@ export function weddingPublishedEmail(input: {
   }
 }
 
+export function weddingInvitationEmail(input: {
+  inviterName: string | null
+  coupleNames: string
+  role: "partner" | "editor"
+  acceptUrl: string
+  expiresOn: string
+}): EmailContent {
+  const who = input.inviterName ?? "Someone"
+  const what =
+    input.role === "partner"
+      ? "as their partner: you'll be able to edit the page and wishlist, publish it and change its address"
+      : "as an editor: you'll be able to edit the page and wishlist"
+  return {
+    subject: `${who} invited you to ${input.coupleNames}'s wedding page`,
+    preheader: "Help manage the wedding page and wishlist on EverAfter.",
+    heading: "You're invited to help",
+    blocks: [
+      {
+        kind: "paragraph",
+        text: `${who} invited you to help manage ${input.coupleNames}'s wedding page on EverAfter ${what}.`,
+      },
+      {
+        kind: "details",
+        rows: [
+          { label: "Wedding", value: input.coupleNames },
+          { label: "Your role", value: input.role === "partner" ? "Partner" : "Editor" },
+          { label: "Link valid until", value: input.expiresOn },
+        ],
+      },
+      {
+        kind: "paragraph",
+        text: "Open the link and sign in, or create a free account, with this email address to accept.",
+      },
+    ],
+    cta: { label: "Accept the invitation", url: input.acceptUrl },
+    footnote:
+      "You're receiving this because a member of this wedding page invited this email address. If you weren't expecting it, you can ignore this email.",
+  }
+}
+
 export function weddingStatusEmail(input: {
   recipientName: string | null
   suspended: boolean

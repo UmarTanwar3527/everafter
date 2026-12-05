@@ -179,6 +179,17 @@ describe("wedding mapping and rules", () => {
     expect(pickPrimaryMembership([])).toBeNull()
   })
 
+  it("manages the wedding chosen in the switcher while the user still belongs to it", () => {
+    const memberships = [
+      { wedding_id: "own", role: "owner", created_at: "2026-01-01" },
+      { wedding_id: "helping", role: "editor", created_at: "2026-02-01" },
+    ]
+    expect(pickPrimaryMembership(memberships, "helping")?.wedding_id).toBe("helping")
+    // A stale or tampered choice falls back to the most rights.
+    expect(pickPrimaryMembership(memberships, "someone-else")?.wedding_id).toBe("own")
+    expect(pickPrimaryMembership(memberships, null)?.wedding_id).toBe("own")
+  })
+
   it("lets only the couple publish", () => {
     expect(canManagePublishing("owner")).toBe(true)
     expect(canManagePublishing("partner")).toBe(true)

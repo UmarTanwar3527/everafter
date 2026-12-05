@@ -27,6 +27,8 @@ export interface AuthService {
     fullName: string
     email: string
     password: string
+    /** Sanitised same-site path to continue to after confirming the email. */
+    next?: string
   }): Promise<ActionResult<{ signedIn: boolean; userId: string | null }>>
   signIn(input: { email: string; password: string }): Promise<ActionResult>
   requestPasswordReset(input: { email: string }): Promise<ActionResult>
@@ -127,14 +129,14 @@ export function createSupabaseAuthService(
   const link = (path: string) => new URL(path, appUrl).toString()
 
   return {
-    async register({ fullName, email, password }) {
+    async register({ fullName, email, password, next = DEFAULT_AFTER_SIGN_IN }) {
       const auth = await getAuth()
       const { data, error } = await auth.signUp({
         email,
         password,
         options: {
           data: { full_name: fullName },
-          emailRedirectTo: link(`/auth/confirm?next=${DEFAULT_AFTER_SIGN_IN}`),
+          emailRedirectTo: link(`/auth/confirm?next=${encodeURIComponent(next)}`),
         },
       })
       // An existing email must look like success (no account enumeration); Supabase also obfuscates this.

@@ -38,3 +38,13 @@ export function queryString(
   const text = search.toString()
   return text ? `?${text}` : ""
 }
+
+/**
+ * A case-insensitive "contains" pattern for PostgREST's `ilike`, with the user's text matched
+ * literally: LIKE wildcards (`%`, `_`) and the escape character are escaped. PostgREST also treats
+ * `*` as a wildcard, so a literal `*` becomes `_` (any one character) — harmless for searching.
+ */
+export function containsPattern(value: string): string {
+  const literal = value.replace(/[\\%_]/g, (character) => `\\${character}`).replaceAll("*", "_")
+  return `%${literal}%`
+}

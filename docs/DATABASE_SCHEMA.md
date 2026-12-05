@@ -22,18 +22,19 @@
 
 ## 2. Migrations
 
-| File                                   | Contents                                                                                                                    |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `20261202120000_foundation.sql`        | `private` schema, trigger helpers, `profiles` (+ auth user trigger), `admin_users`, `is_admin()`                            |
-| `20261202120100_weddings.sql`          | `weddings`, `wedding_members`, slug rules, owner-membership trigger, publishing guard, `is_slug_available()`                |
-| `20261202120200_wishlist.sql`          | `wishlist_categories` (+ 6 reference rows), `wishlist_items`                                                                |
-| `20261202120300_payments.sql`          | `contributions`, `payments`, `payment_status_history`, `payment_events`, `refunds`                                          |
-| `20261202120400_reservations.sql`      | `gift_reservations`, one-active-reservation index, item delete guard                                                        |
-| `20261202120500_platform.sql`          | `notifications`, `reports`, `admin_actions`, `rate_limits`, `check_rate_limit()`                                            |
-| `20261202120600_rls.sql`               | RLS enablement, privileges, all policies                                                                                    |
-| `20261202120700_public_api.sql`        | `get_public_wedding()`, `get_public_wishlist()`                                                                             |
-| `20261202120800_storage.sql`           | `wedding-media` bucket and storage policies                                                                                 |
-| `20261202200000_couple_experience.sql` | Shared funding/availability/guest-view helpers; preview, dashboard, statistics and activity reads; reorder; slug suggestion |
+| File                                     | Contents                                                                                                                    |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `20261202120000_foundation.sql`          | `private` schema, trigger helpers, `profiles` (+ auth user trigger), `admin_users`, `is_admin()`                            |
+| `20261202120100_weddings.sql`            | `weddings`, `wedding_members`, slug rules, owner-membership trigger, publishing guard, `is_slug_available()`                |
+| `20261202120200_wishlist.sql`            | `wishlist_categories` (+ 6 reference rows), `wishlist_items`                                                                |
+| `20261202120300_payments.sql`            | `contributions`, `payments`, `payment_status_history`, `payment_events`, `refunds`                                          |
+| `20261202120400_reservations.sql`        | `gift_reservations`, one-active-reservation index, item delete guard                                                        |
+| `20261202120500_platform.sql`            | `notifications`, `reports`, `admin_actions`, `rate_limits`, `check_rate_limit()`                                            |
+| `20261202120600_rls.sql`                 | RLS enablement, privileges, all policies                                                                                    |
+| `20261202120700_public_api.sql`          | `get_public_wedding()`, `get_public_wishlist()`                                                                             |
+| `20261202120800_storage.sql`             | `wedding-media` bucket and storage policies                                                                                 |
+| `20261202200000_couple_experience.sql`   | Shared funding/availability/guest-view helpers; preview, dashboard, statistics and activity reads; reorder; slug suggestion |
+| `20261205100000_wedding_invitations.sql` | `wedding_invitations`; invite, revoke, read-by-link and accept functions (partners and editors)                             |
 
 `supabase/seed.sql` — development-only demo data (see §8).
 
@@ -94,6 +95,16 @@ Triggers: owner membership created on insert; **editors cannot change `status`, 
 ### wedding_members
 
 `wedding_id` (cascade) · `user_id` · `role` (`owner` \| `partner` \| `editor`). `unique (wedding_id, user_id)`; one owner per wedding.
+Partners and editors join only by accepting an invitation; the owner can remove them and they can leave (RLS); the owner's
+row can never be removed.
+
+### wedding_invitations
+
+`wedding_id` (cascade) · `email` (lower-case) · `role` (`partner` \| `editor`) · `token_hash` (SHA-256 hex, unique, **never
+granted to API roles**) · `invited_by` · `status` (`pending` \| `accepted` \| `revoked`; "expired" derived from `expires_at`) ·
+`expires_at` (+7 days) · `accepted_by` · `accepted_at` · `revoked_at`. Partial unique index: one `pending` invitation per
+(wedding, email) — re-inviting revokes the old one. At most 10 people per wedding (members + open invitations). Members can
+read their wedding's invitations; all writes go through the functions below.
 
 ### wishlist_categories
 
@@ -165,6 +176,9 @@ Written **automatically** by trigger on every payment insert/status change: `fro
 | `public.reorder_wishlist_items(id, item_ids[])`                                                                                                                                                                  | members (invoker)   | Sets `sort_order` in one statement under RLS; all-or-nothing (`P0002` if any id is foreign/unknown, `22023` for duplicates)                                                                                                                                         |
 | `private.wishlist_funding`, `private.gift_availability`, `private.wedding_public_view`, `private.wishlist_public_view`                                                                                           | internal            | Single definitions shared by the guest API, the preview and the dashboard                                                                                                                                                                                           |
 | `public.check_rate_limit(key, limit, window)`                                                                                                                                                                    | service role        | Rate limiting                                                                                                                                                                                                                                                       |
+| `public.create_wedding_invitation(id, wedding_id, email, role, token_hash)`, `public.revoke_wedding_invitation(id)`                                                                                              | owner               | Invite (outcomes `created` \| `not_allowed` \| `already_member` \| `limit_reached`; row-locks the wedding so the limit holds) and cancel                                                                                                                            |
+| `public.get_wedding_invitation(token_hash)`                                                                                                                                                                      | anon, authenticated | What the link holder may see: couple names, role, invited email, inviter's first name, status                                                                                                                                                                       |
+| `public.accept_wedding_invitation(token_hash)`                                                                                                                                                                   | authenticated       | Joins as the invited role only if the signed-in account's email matches and the invitation is open (`accepted` \| `already_member` \| `wrong_account` \| `expired` \| `revoked` \| `used` \| `not_found` \| `not_allowed`)                                          |
 | `private.is_admin()`, `private.is_wedding_member(id, roles)`, `private.current_user_is_active()`, `private.shares_wedding_with(id)`, `private.is_wedding_publicly_visible(id)`, `private.can_manage_media(name)` | used by policies    | Authorisation helpers                                                                                                                                                                                                                                               |
 | _Phase 5:_ `create_pending_contribution`, `apply_payment_event`, `record_refund`                                                                                                                                 | service role        | Atomic money movement                                                                                                                                                                                                                                               |
 | _Phase 6:_ `create_gift_reservation`, `confirm_reservation_purchase`, `cancel_reservation`, `expire_stale_records`                                                                                               | service role        | Reservation workflow                                                                                                                                                                                                                                                |

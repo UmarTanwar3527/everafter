@@ -23,15 +23,18 @@ import { safeRedirectPath } from "@/lib/security/redirects"
 /**
  * Creates the account. When email confirmation is off in Supabase the user is signed in straight
  * away and `redirectTo` says where to go; otherwise it is null and the user confirms by email.
+ * `next` (sanitised) is where to continue afterwards, e.g. a wedding invitation.
  */
 export async function registerAction(
-  input: unknown
+  input: unknown,
+  next?: unknown
 ): Promise<ActionResult<{ redirectTo: string | null }>> {
   const parsed = registerSchema.safeParse(input)
   if (!parsed.success) return validationFailure(parsed.error)
 
   const { fullName, email, password } = parsed.data
-  const result = await getAuthService().register({ fullName, email, password })
+  const destination = safeRedirectPath(next, DEFAULT_AFTER_SIGN_IN)
+  const result = await getAuthService().register({ fullName, email, password, next: destination })
   if (!result.ok) return result
   if (!result.data.signedIn) return ok({ redirectTo: null })
 
@@ -41,7 +44,7 @@ export async function registerAction(
     runAfterResponse("welcome email", () => notifyWelcome(userId))
     trackServerEvent("signup_completed", analyticsUserId(userId))
   }
-  return ok({ redirectTo: DEFAULT_AFTER_SIGN_IN })
+  return ok({ redirectTo: destination })
 }
 
 /** On success returns a same-site path to continue to (the `next` parameter, sanitised). */

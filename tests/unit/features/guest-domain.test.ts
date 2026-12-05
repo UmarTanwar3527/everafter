@@ -12,7 +12,14 @@ import { amountBand, clientEventSchema } from "@/lib/analytics/events"
 import { scrubEvent, scrubUrl } from "@/lib/monitoring/scrub"
 import { clientIp } from "@/lib/security/client-ip"
 import { deriveGuestToken, hashToken, isWellFormedToken, safeEqual } from "@/lib/security/tokens"
-import { flagParam, oneOf, pageParam, queryString, textParam } from "@/lib/search-params"
+import {
+  containsPattern,
+  flagParam,
+  oneOf,
+  pageParam,
+  queryString,
+  textParam,
+} from "@/lib/search-params"
 
 const ID = "6f1c2d3e-0000-4000-8000-000000000001"
 
@@ -294,6 +301,12 @@ describe("admin search parameters", () => {
       "?q=a+b&test=1&page=2"
     )
     expect(queryString({})).toBe("")
+  })
+
+  it("matches search text literally inside a contains pattern", () => {
+    expect(containsPattern("ananya@")).toBe("%ananya@%")
+    expect(containsPattern("100%_off\\")).toBe("%100\\%\\_off\\\\%")
+    expect(containsPattern("a*b")).toBe("%a_b%")
   })
 })
 

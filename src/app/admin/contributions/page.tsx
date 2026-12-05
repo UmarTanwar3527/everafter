@@ -62,7 +62,7 @@ async function Contributions({ searchParams }: { searchParams: Promise<SearchPar
         action="/admin/contributions"
         query={email}
         queryLabel="Guest email"
-        placeholder="guest@example.com (exact)"
+        placeholder="Full or partial email, e.g. ananya@"
         filters={[
           {
             name: "status",

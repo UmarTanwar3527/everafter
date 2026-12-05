@@ -10,7 +10,12 @@ import {
   type PublicWeddingView,
 } from "@/features/weddings/public-view"
 import { mapWedding, pickPrimaryMembership, toMemberRole } from "@/features/weddings/mappers"
-import type { WeddingContext } from "@/features/weddings/types"
+import { readSelectedWeddingId } from "@/features/weddings/selection"
+import {
+  weddingDisplayTitle,
+  type MemberRole,
+  type WeddingContext,
+} from "@/features/weddings/types"
 import type { Paise } from "@/lib/money"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
@@ -27,22 +32,60 @@ class QueryError extends Error {
   }
 }
 
-/** The signed-in user's wedding and role, or null before onboarding creates one. Memoised per request. */
+/**
+ * The signed-in user's wedding and role, or null before onboarding creates one. With several
+ * weddings, the one chosen in the wedding switcher (see selection.ts). Memoised per request.
+ */
 export const getWeddingContextForUser = cache(
   async (userId: string): Promise<WeddingContext | null> => {
     const supabase = await createSupabaseServerClient()
-    const { data, error } = await supabase
-      .from("wedding_members")
-      .select("role, created_at, weddings(*)")
-      .eq("user_id", userId)
+    const [{ data, error }, selectedWeddingId] = await Promise.all([
+      supabase
+        .from("wedding_members")
+        .select("wedding_id, role, created_at, weddings(*)")
+        .eq("user_id", userId),
+      readSelectedWeddingId(),
+    ])
     if (error) throw new QueryError("load your wedding", error.code)
 
-    const primary = pickPrimaryMembership(data ?? [])
+    const primary = pickPrimaryMembership(data ?? [], selectedWeddingId)
     const role = primary ? toMemberRole(primary.role) : null
     if (!primary?.weddings || !role) return null
     return { role, wedding: mapWedding(primary.weddings) }
   }
 )
+
+export interface WeddingMembership {
+  weddingId: string
+  title: string
+  role: MemberRole
+}
+
+/** Every wedding the user belongs to, for the wedding switcher. Memoised per request. */
+export const getWeddingMemberships = cache(async (userId: string): Promise<WeddingMembership[]> => {
+  const supabase = await createSupabaseServerClient()
+  const { data, error } = await supabase
+    .from("wedding_members")
+    .select("wedding_id, role, created_at, weddings(title, partner_one_name, partner_two_name)")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: true })
+  if (error) throw new QueryError("load your weddings", error.code)
+  return (data ?? []).flatMap((row) => {
+    const role = toMemberRole(row.role)
+    if (!role || !row.weddings) return []
+    return [
+      {
+        weddingId: row.wedding_id,
+        role,
+        title: weddingDisplayTitle({
+          title: row.weddings.title ?? null,
+          partnerOneName: row.weddings.partner_one_name,
+          partnerTwoName: row.weddings.partner_two_name,
+        }),
+      },
+    ]
+  })
+})
 
 export interface WeddingStats {
   totalRaised: Paise
@@ -166,20 +209,29 @@ export interface ContributionRecord {
   createdAt: string
 }
 
-export const CONTRIBUTION_PAGE_SIZE = 200
+export const CONTRIBUTION_PAGE_SIZE = 50
 
-export async function getContributions(weddingId: string): Promise<ContributionRecord[]> {
+/** One page of the wedding's contributions, newest first, with the total for page links. */
+export async function getContributions(
+  weddingId: string,
+  page = 1
+): Promise<{ records: ContributionRecord[]; total: number }> {
   const supabase = await createSupabaseServerClient()
-  const { data, error } = await supabase
+  const from = (Math.max(1, page) - 1) * CONTRIBUTION_PAGE_SIZE
+  const to = from + CONTRIBUTION_PAGE_SIZE - 1
+  const { data, error, count } = await supabase
     .from("contributions")
     .select(
-      "id, guest_name, guest_email, amount, refunded_amount, message, is_anonymous, status, is_test, paid_at, created_at, wishlist_items(title)"
+      "id, guest_name, guest_email, amount, refunded_amount, message, is_anonymous, status, is_test, paid_at, created_at, wishlist_items(title)",
+      { count: "exact" }
     )
     .eq("wedding_id", weddingId)
+    // The id breaks ties so rows never repeat or go missing between pages.
     .order("created_at", { ascending: false })
-    .limit(CONTRIBUTION_PAGE_SIZE)
+    .order("id", { ascending: false })
+    .range(from, to)
   if (error) throw new QueryError("load contributions", error.code)
-  return (data ?? []).map((row) => ({
+  const records = (data ?? []).map((row) => ({
     id: row.id,
     itemTitle: row.wishlist_items?.title ?? "Removed item",
     guestName: row.guest_name,
@@ -193,6 +245,7 @@ export async function getContributions(weddingId: string): Promise<ContributionR
     paidAt: row.paid_at ?? null,
     createdAt: row.created_at,
   }))
+  return { records, total: count ?? records.length }
 }
 
 export type ReservationStatus = "reserved" | "purchased" | "cancelled" | "expired"

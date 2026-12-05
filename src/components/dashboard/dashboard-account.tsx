@@ -2,10 +2,11 @@ import Link from "next/link"
 import { ExternalLinkIcon, LogOutIcon } from "lucide-react"
 
 import { WeddingStatusBadge } from "@/components/dashboard/wedding-status-badge"
+import { WeddingSwitcher } from "@/components/dashboard/wedding-switcher"
 import { Button } from "@/components/ui/button"
 import { signOutAction } from "@/features/auth/actions"
 import { getCurrentProfile } from "@/features/auth/session"
-import { getWeddingContextForUser } from "@/features/weddings/queries"
+import { getWeddingContextForUser, getWeddingMemberships } from "@/features/weddings/queries"
 import { isWeddingLive, publicWeddingPath, weddingDisplayTitle } from "@/features/weddings/types"
 
 /**
@@ -15,7 +16,10 @@ import { isWeddingLive, publicWeddingPath, weddingDisplayTitle } from "@/feature
 export async function DashboardAccount() {
   const profile = await getCurrentProfile()
   if (!profile) return null
-  const context = await getWeddingContextForUser(profile.id)
+  const [context, memberships] = await Promise.all([
+    getWeddingContextForUser(profile.id),
+    getWeddingMemberships(profile.id),
+  ])
   const wedding = context?.wedding
 
   return (
@@ -39,6 +43,9 @@ export async function DashboardAccount() {
               </Link>
             ) : null}
           </div>
+          {memberships.length > 1 ? (
+            <WeddingSwitcher weddings={memberships} currentWeddingId={wedding.id} />
+          ) : null}
         </div>
       ) : null}
       <div className="flex items-center justify-between gap-3">

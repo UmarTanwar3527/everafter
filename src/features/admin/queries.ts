@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { Paise } from "@/lib/money"
+import { containsPattern } from "@/lib/search-params"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { sqlNullable } from "@/lib/supabase/rpc"
 
@@ -414,7 +415,10 @@ export async function listContributions(input: {
     )
     .order("created_at", { ascending: false })
     .range(offsetFor(input.page), offsetFor(input.page) + ADMIN_PAGE_SIZE - 1)
-  if (input.email) query = query.eq("guest_email", input.email.trim().toLowerCase())
+  // Guest emails are stored lower-case; any part of the address matches.
+  if (input.email) {
+    query = query.ilike("guest_email", containsPattern(input.email.trim().toLowerCase()))
+  }
   if (input.weddingId) query = query.eq("wedding_id", input.weddingId)
   if (input.status === "flagged") query = query.not("flagged_reason", "is", null)
   else if (input.status) query = query.eq("status", input.status)

@@ -37,7 +37,9 @@ export function RegisterForm() {
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null)
-    const result = await registerAction(values)
+    // E.g. a wedding invitation to return to. The server sanitises `next` before it is used.
+    const next = new URLSearchParams(window.location.search).get("next") ?? undefined
+    const result = await registerAction(values, next)
     if (!result.ok) {
       applyServerFieldErrors(setError, result.error.fields, fieldNames)
       setFormError(result.error.message)

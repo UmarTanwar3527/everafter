@@ -559,6 +559,136 @@ export async function notifyAccountSuspension(
   })
 }
 
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+/** Delivery keys written by notifyAccountSuspension and notifyWeddingSuspension (via emailMembers). */
+const ACCOUNT_STATUS_KEY = new RegExp(`^user:(${UUID}):.+$`)
+const WEDDING_STATUS_KEY = new RegExp(`^wedding:(${UUID}):.+:member:(${UUID})$`)
+
+const STATUS_TEMPLATES: ReadonlySet<string> = new Set([
+  "account-suspended",
+  "account-restored",
+  "wedding-suspended",
+  "wedding-restored",
+])
+
+/**
+ * Retries one failed suspension or restoration email with its original delivery key, but only while
+ * the account or page is still in that state: an out-of-date "suspended" email is never sent after
+ * the suspension was lifted (and vice versa).
+ */
+async function retryStatusEmail(db: Db, template: string, dedupeKey: string): Promise<void> {
+  const suspended = template.endsWith("-suspended")
+  const supportEmail = publicEnv.supportEmail ?? null
+
+  if (template.startsWith("account-")) {
+    const match = ACCOUNT_STATUS_KEY.exec(dedupeKey)
+    if (!match) return
+    const { data } = await db
+      .from("profiles")
+      .select("email, full_name, status, suspension_reason")
+      .eq("id", match[1])
+      .maybeSingle()
+    if (!data?.email || (data.status === "suspended") !== suspended) return
+    await deliver(db, {
+      template,
+      dedupeKey,
+      to: data.email,
+      content: templates.accountStatusEmail({
+        name: data.full_name?.split(/\s+/)[0] ?? null,
+        suspended,
+        reason: suspended ? (data.suspension_reason ?? null) : null,
+        supportEmail,
+      }),
+    })
+    return
+  }
+
+  const match = WEDDING_STATUS_KEY.exec(dedupeKey)
+  if (!match) return
+  const [, weddingId, userId] = match
+  const { data: wedding } = await db
+    .from("weddings")
+    .select("suspended_at, suspension_reason")
+    .eq("id", weddingId)
+    .maybeSingle()
+  if (!wedding || Boolean(wedding.suspended_at) !== suspended) return
+  const member = (await weddingMembers(db, weddingId)).find((item) => item.userId === userId)
+  if (!member?.email) return
+  await deliver(db, {
+    template,
+    dedupeKey,
+    to: member.email,
+    weddingId,
+    content: templates.weddingStatusEmail({
+      recipientName: member.firstName,
+      suspended,
+      reason: suspended ? (wedding.suspension_reason ?? null) : null,
+      supportEmail,
+      dashboardUrl: appUrl("/dashboard"),
+    }),
+  })
+}
+
+// --- Wedding team ---------------------------------------------------------------------------------
+
+/** Emails the invitee their link. Skipped once the invitation is accepted, cancelled or expired. */
+export async function notifyWeddingInvitation(invitationId: string): Promise<void> {
+  const db = createSupabaseAdminClient()
+  const { data } = await db
+    .from("wedding_invitations")
+    .select(
+      "wedding_id, email, role, status, expires_at, inviter:profiles!wedding_invitations_invited_by_fkey(full_name), weddings(partner_one_name, partner_two_name)"
+    )
+    .eq("id", invitationId)
+    .maybeSingle()
+  if (!data?.weddings || data.status !== "pending") return
+  if (new Date(data.expires_at).getTime() <= Date.now()) return
+  if (data.role !== "partner" && data.role !== "editor") return
+  await deliver(db, {
+    template: "wedding-invitation",
+    dedupeKey: `invitation:${invitationId}`,
+    to: data.email,
+    weddingId: data.wedding_id,
+    content: templates.weddingInvitationEmail({
+      inviterName: data.inviter?.full_name?.split(/\s+/)[0] ?? null,
+      coupleNames: coupleNames({
+        partnerOneName: data.weddings.partner_one_name,
+        partnerTwoName: data.weddings.partner_two_name,
+      }),
+      role: data.role,
+      acceptUrl: appUrl(`/invite/${deriveGuestToken("invitation", invitationId)}`),
+      expiresOn: formatShortDate(data.expires_at),
+    }),
+  })
+}
+
+/** Tells the wedding's other members (in the app) that someone accepted an invitation. */
+export async function notifyInvitationAccepted(invitationId: string): Promise<void> {
+  const db = createSupabaseAdminClient()
+  const { data } = await db
+    .from("wedding_invitations")
+    .select(
+      "wedding_id, role, accepted_by, member:profiles!wedding_invitations_accepted_by_fkey(full_name, email)"
+    )
+    .eq("id", invitationId)
+    .maybeSingle()
+  if (!data?.accepted_by) return
+  const acceptedBy = data.accepted_by
+  const others = (await weddingMembers(db, data.wedding_id)).filter(
+    (member) => member.userId !== acceptedBy
+  )
+  const name = data.member?.full_name?.trim() || data.member?.email || "Someone"
+  await notifyMembersInApp(db, data.wedding_id, others, {
+    type: "member_joined",
+    dedupeKey: `invitation:${invitationId}:accepted`,
+    title: `${name} joined your wedding page`,
+    body:
+      data.role === "partner"
+        ? "They can now edit, publish and share the page as your partner."
+        : "They can now edit the page and wishlist as an editor.",
+  })
+}
+
 // --- Scheduled follow-ups ---------------------------------------------------------------------------
 
 /**
@@ -597,6 +727,14 @@ export async function retryFailedEmails(): Promise<number> {
 
   const seen = new Set<string>()
   for (const row of data ?? []) {
+    // Status emails are retried one delivery at a time (each member's email has its own key).
+    if (STATUS_TEMPLATES.has(row.template)) {
+      const key = `${row.template}:${row.dedupe_key}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      await retryStatusEmail(db, row.template, row.dedupe_key)
+      continue
+    }
     const [kind, id] = row.dedupe_key.split(":")
     const key = `${row.template}:${kind}:${id}`
     if (!id || seen.has(key)) continue
@@ -621,6 +759,9 @@ export async function retryFailedEmails(): Promise<number> {
       case "wedding-published":
         await notifyWeddingPublished(id)
         break
+      case "wedding-invitation":
+        await notifyWeddingInvitation(id)
+        break
       case "refund-guest":
       case "refund-couple": {
         const { data: refund } = await db
@@ -637,7 +778,7 @@ export async function retryFailedEmails(): Promise<number> {
         break
       }
       default:
-        // Reminders retry through their own job; status emails are one-off.
+        // Reminders retry through their own job.
         break
     }
   }

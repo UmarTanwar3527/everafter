@@ -5,6 +5,7 @@ import { HandCoinsIcon } from "lucide-react"
 import { DashboardSkeleton } from "@/components/dashboard/dashboard-skeleton"
 import { EmptyState } from "@/components/dashboard/empty-state"
 import { PageHeader } from "@/components/dashboard/page-header"
+import { Pagination } from "@/components/admin/pagination"
 import { Alert } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { getIntegrationStatus } from "@/config/env"
@@ -17,6 +18,7 @@ import {
 } from "@/features/weddings/queries"
 import { formatDateTime } from "@/lib/dates"
 import { formatINR } from "@/lib/money"
+import { pageParam } from "@/lib/search-params"
 
 export const metadata: Metadata = { title: "Contributions" }
 
@@ -32,7 +34,7 @@ const statuses: Record<
   expired: { label: "Expired", variant: "outline", counts: false },
 }
 
-export default function ContributionsPage() {
+export default function ContributionsPage({ searchParams }: PageProps<"/dashboard/contributions">) {
   return (
     <>
       <PageHeader
@@ -41,7 +43,7 @@ export default function ContributionsPage() {
         description="Every contribution to your dreams. Only verified payments count towards your totals — pending and failed payments never do."
       />
       <Suspense fallback={<DashboardSkeleton rows={5} />}>
-        <Contributions />
+        <Contributions searchParams={searchParams} />
       </Suspense>
     </>
   )
@@ -95,9 +97,15 @@ function ContributionRow({ contribution }: { contribution: ContributionRecord })
   )
 }
 
-async function Contributions() {
+async function Contributions({
+  searchParams,
+}: {
+  searchParams: PageProps<"/dashboard/contributions">["searchParams"]
+}) {
   const { wedding } = await requireWedding("/dashboard/contributions")
-  const contributions = await getContributions(wedding.id)
+  const page = pageParam(await searchParams)
+  const { records: contributions, total } = await getContributions(wedding.id, page)
+  const pageCount = Math.max(1, Math.ceil(total / CONTRIBUTION_PAGE_SIZE))
   const paymentsOff = getIntegrationStatus().payments === "disabled"
 
   return (
@@ -109,7 +117,7 @@ async function Contributions() {
         </Alert>
       ) : null}
 
-      {contributions.length === 0 ? (
+      {total === 0 ? (
         <EmptyState
           icon={HandCoinsIcon}
           title="No contributions yet"
@@ -122,11 +130,13 @@ async function Contributions() {
               <ContributionRow key={contribution.id} contribution={contribution} />
             ))}
           </ol>
-          {contributions.length === CONTRIBUTION_PAGE_SIZE ? (
-            <p className="text-sm text-muted-foreground">
-              Showing the latest {CONTRIBUTION_PAGE_SIZE} contributions.
-            </p>
-          ) : null}
+          <Pagination
+            basePath="/dashboard/contributions"
+            page={page}
+            pageCount={pageCount}
+            total={total}
+            params={{}}
+          />
         </>
       )}
     </div>

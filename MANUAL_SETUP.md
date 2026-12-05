@@ -190,6 +190,9 @@ Run through this on **production** with a test wedding, then unpublish it:
 - [ ] Contribute (test mode on staging / ₹101 live in production) → success page, receipt email, progress updates,
       couple notification. Try anonymous and a message; check privacy settings change what guests see.
 - [ ] Reserve the gift → reservation email with link → mark as bought → couple email.
+- [ ] Dashboard → People: invite a second email as **Partner** → invitation email arrives → open the link signed out →
+      create that account → accept → the dashboard opens the same wedding. Try the link from a third account: it's refused.
+      As the owner, remove the partner; invite again and cancel the invitation (the link stops working).
 - [ ] Report the page (footer "Report this page") → appears in Admin → Reports → record a decision.
 - [ ] Admin: suspend and restore the test wedding (guest page disappears and returns).
 - [ ] Browser console: no red errors on the wedding page, contribution page and checkout.

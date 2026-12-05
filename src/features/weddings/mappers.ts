@@ -53,16 +53,22 @@ export function mapWedding(row: WeddingRow): Wedding {
   }
 }
 
-/** Members can belong to several weddings; the dashboard manages the one where they hold the most rights. */
-export function pickPrimaryMembership<T extends { role: string; created_at: string }>(
-  memberships: T[]
-): T | null {
-  const ranked = memberships
-    .filter((membership) => toMemberRole(membership.role) !== null)
-    .sort(
-      (a, b) =>
-        ROLES.indexOf(a.role as MemberRole) - ROLES.indexOf(b.role as MemberRole) ||
-        a.created_at.localeCompare(b.created_at)
-    )
+/**
+ * Members can belong to several weddings. The dashboard manages the one they chose with the wedding
+ * switcher (when they still belong to it), otherwise the one where they hold the most rights.
+ */
+export function pickPrimaryMembership<
+  T extends { role: string; created_at: string; wedding_id?: string },
+>(memberships: T[], preferredWeddingId: string | null = null): T | null {
+  const valid = memberships.filter((membership) => toMemberRole(membership.role) !== null)
+  const preferred = preferredWeddingId
+    ? valid.find((membership) => membership.wedding_id === preferredWeddingId)
+    : undefined
+  if (preferred) return preferred
+  const ranked = valid.sort(
+    (a, b) =>
+      ROLES.indexOf(a.role as MemberRole) - ROLES.indexOf(b.role as MemberRole) ||
+      a.created_at.localeCompare(b.created_at)
+  )
   return ranked[0] ?? null
 }

@@ -19,6 +19,8 @@ const pages = [
   "/w/rahul-priya-demo",
   "/contribute/c0000000-0000-4000-8000-000000000001",
   "/checkout/success",
+  // Wedding page invitation (explains that invitations open once sign-in is connected).
+  `/invite/${"a".repeat(43)}`,
 ]
 
 for (const path of pages) {

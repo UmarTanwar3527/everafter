@@ -41,9 +41,25 @@ describe("Supabase auth service", () => {
       password: "secret123",
       options: {
         data: { full_name: "Priya" },
-        emailRedirectTo: "https://everafter.example/auth/confirm?next=/dashboard",
+        emailRedirectTo: "https://everafter.example/auth/confirm?next=%2Fdashboard",
       },
     })
+  })
+
+  it("returns to a given page after confirmation (e.g. a wedding invitation)", async () => {
+    await service.register({
+      fullName: "Meera",
+      email: "m@example.com",
+      password: "secret123",
+      next: "/invite/abc",
+    })
+    expect(auth.signUp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        options: expect.objectContaining({
+          emailRedirectTo: "https://everafter.example/auth/confirm?next=%2Finvite%2Fabc",
+        }),
+      })
+    )
   })
 
   it("reports whether the new account is signed in straight away", async () => {
