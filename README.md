@@ -36,7 +36,7 @@ npm run dev                  # http://localhost:3000
 ## Stack
 
 Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · Tailwind CSS 4 · shadcn/ui · Zod · React Hook Form ·
-Supabase (Postgres, Auth, Storage; RLS-tested) · Razorpay via a provider interface (planned) · Resend (planned) · Vitest · Playwright.
+Supabase (Postgres, Auth, Storage; RLS-tested) · Razorpay via a provider interface (live payments off) · Resend · Vitest · Playwright.
 
 > This project uses Next.js 16, which differs from older documentation. Read the bundled guides in
 > `node_modules/next/dist/docs/` before using a Next.js API (see [`AGENTS.md`](AGENTS.md)).

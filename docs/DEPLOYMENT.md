@@ -104,7 +104,7 @@ limit — keep it below your platform's limit if self-hosting behind a proxy.
    `https://<project-ref>.supabase.co/auth/v1/callback`), enable the Google provider in Supabase Auth with its client id and
    secret, then set `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true` and redeploy.
 
-5. **Auth → Providers → Email:** confirm email ON, secure password change ON, minimum length 8 with letters + digits, and
+5. **Auth → Providers → Email:** confirm email ON (or OFF for instant sign-up — see `MANUAL_SETUP.md` §1), secure password change ON, minimum length 8 with letters + digits, and
    **leaked password protection ON** (mirrors `supabase/config.jsonc`).
 6. **Auth → Email templates** (recommended, so links work on any device): change the action links to
    - Confirm signup: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/dashboard`
